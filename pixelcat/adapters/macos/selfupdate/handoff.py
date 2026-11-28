@@ -13,6 +13,10 @@ becomes the owner.  Only the data key travels (the signing keychain's password i
 * The server refuses to start unless the new bundle declares exactly our DR (an ad-hoc DR names one build: never
   shared) and passes the strict static validity check.
 The key is never logged.
+
+Order on the wire (each side verifies the other while the other is still connected and waiting; a peer that has
+already closed can't be identified): the client connects, verifies the server and sends a 1-byte hello; the server
+verifies the client, waits for the hello, sends the answer, shuts its write side and waits for the client to close.
 """
 from __future__ import annotations
 
@@ -37,6 +41,7 @@ LOCAL_PEERTOKEN = 6
 CS_DARWIN_USER_TEMP_DIR = 65537     # _CS_DARWIN_USER_TEMP_DIR (<unistd.h>): Python's confstr_names lacks the name
 MAX_SOCKET_PATH = 104               # sockaddr_un.sun_path on macOS, with its NUL
 PROTOCOL = 1
+HELLO = b"\x01"
 SOCKET_NAME = "h"
 
 
@@ -137,10 +142,16 @@ class Server:
                     if not peer.ok:
                         log.warning("key handoff refused: %s", peer.reason)
                         continue
+                    if conn.recv(1) != HELLO:
+                        log.warning("key handoff refused: no hello")
+                        continue
                     msg = {"v": PROTOCOL, "key": base64.b64encode(self._key).decode("ascii")}
                     conn.sendall(json.dumps(msg).encode("ascii"))
                     self.served += 1
                     log.info("the data key was handed to the new version")
+                    conn.shutdown(socket.SHUT_WR)
+                    while conn.recv(64):         # until the client has it and closes (or the timeout)
+                        pass
                 except Exception:  # noqa: BLE001 - one bad connection never ends the server
                     log.warning("key handoff failed", exc_info=True)
 
@@ -196,6 +207,7 @@ def receive(socket_path: Path, requirement: str, roots: Sequence[Path], code: co
             raise HandoffError(f"the old version isn't who it should be: {peer.reason}")
         data = b""
         try:
+            conn.sendall(HELLO)
             while len(data) < 4096:
                 chunk = conn.recv(4096)
                 if not chunk:

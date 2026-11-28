@@ -59,6 +59,32 @@ def test_the_key_goes_to_a_verified_peer_and_is_adopted(code: FakeCode, served) 
     assert {req for _, req in code.peer_checks} == {OWN}                  # both sides check against the shared DR
 
 
+def test_the_server_answers_only_after_the_hello(code: FakeCode, served) -> None:  # type: ignore[no-untyped-def]
+    server = served()
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.settimeout(0.7)
+        conn.connect(str(server.path))
+        with pytest.raises(TimeoutError):               # the client is verified, but silent: nothing is sent
+            conn.recv(10)
+        assert server.served == 0
+        conn.sendall(handoff.HELLO)
+        conn.settimeout(5)
+        data = b""
+        while chunk := conn.recv(4096):                 # (the server ends its side after the answer)
+            data += chunk
+    assert b'"key"' in data and server.served == 1
+
+
+def test_a_client_that_checks_nothing_first_still_gets_nothing_from_a_wrong_peer(code: FakeCode, served) -> None:  # type: ignore[no-untyped-def]
+    server = served()
+    code.default_peer = codesig.Peer(False, None, "not us")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.settimeout(3)
+        conn.connect(str(server.path))
+        conn.sendall(handoff.HELLO)
+        assert conn.recv(10) == b"" and server.served == 0
+
+
 def test_the_socket_folder_is_private_and_short(served) -> None:  # type: ignore[no-untyped-def]
     server = served()
     assert len(os.fsencode(str(server.path))) < handoff.MAX_SOCKET_PATH
