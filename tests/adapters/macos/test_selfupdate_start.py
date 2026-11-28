@@ -69,6 +69,17 @@ def test_a_changed_bundle_quits_before_any_secret_is_read(w: World) -> None:
     assert w.store.read_hooks is None and w.tools.signed == [] and w.fake_host.opens == []
 
 
+def test_an_integrity_check_that_crashes_fails_closed(w: World) -> None:
+    def broken(*args, **kwargs):  # type: ignore[no-untyped-def]
+        raise RuntimeError("Security.framework is gone")
+    w.code.check_bundle = broken                                             # type: ignore[method-assign]
+    w.store.export_key = lambda: pytest.fail("the key was read")             # type: ignore[method-assign]
+    pending(w)
+    result = selfupdate(w).prepare_start(Ui())
+    assert result.action == "exit" and "changed after installation" in result.message
+    assert w.store.read_hooks is None and w.fake_host.opens == []
+
+
 def test_an_unsigned_bundle_counts_as_changed(w: World) -> None:
     result = selfupdate(w, own=None).prepare_start(Ui())          # type: ignore[arg-type]
     assert result.action == "exit" and "changed after installation" in result.message

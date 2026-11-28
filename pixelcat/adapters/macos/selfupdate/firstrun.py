@@ -67,7 +67,11 @@ class StartFlow:
             self.signer.repair_search_list()
         except SigningError:
             log.warning("couldn't repair the keychain search list", exc_info=True)
-        problem = self.integrity()
+        try:
+            problem = self.integrity()
+        except Exception as exc:  # noqa: BLE001 - fail closed: a bundle that can't be checked isn't trusted
+            log.exception("the integrity self-check itself failed")
+            problem = f"it couldn't be checked ({exc})"
         if problem:
             log.error("integrity self-check failed: %s", problem)
             return StartResult("exit", INTEGRITY_MESSAGE)
