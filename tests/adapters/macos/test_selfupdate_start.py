@@ -151,30 +151,40 @@ def test_a_pending_update_reports_started_and_takes_the_key_from_the_old_version
     finally:
         server.stop()
     assert w.store.adopted == [bytes(range(32))] and phases(w) == "starting_ui"
-    assert w.store.read_hooks is None
 
 
-def test_without_a_handoff_the_first_key_read_may_prompt_so_the_phase_says_waiting(w: World) -> None:
-    pending(w)                                                               # no socket; save.dat exists
+def test_the_phase_says_waiting_only_around_the_keychain_read_itself(w: World) -> None:
+    pending(w)                                                               # no socket: the read really happens
     su = selfupdate(w)
     su.prepare_start(Ui())
-    assert phases(w) == "waiting_for_user" and w.store.read_hooks is not None
-    w.store.read_hooks[1]()                                                  # the Keychain read is over
+    assert phases(w) == "starting_ui" and w.store.read_hooks is not None     # (timed until the read starts)
+    w.store.read_hooks[0]()                                                  # the Keychain read starts ...
+    assert phases(w) == "waiting_for_user"
+    w.store.read_hooks[1]()                                                  # ... and is over
     assert phases(w) == "starting_ui"
-
-
-def test_without_a_handoff_and_nothing_to_read_there_is_no_waiting(w: World) -> None:
-    for name in ("save.dat",):
-        (w.data / name).unlink()
-    pending(w)
-    selfupdate(w).prepare_start(Ui())
-    assert phases(w) == "starting_ui" and w.store.read_hooks is None
 
 
 def test_a_failed_handoff_is_like_no_handoff(w: World) -> None:
     pending(w, socket=w.tmp / "no-such" / "h")
     selfupdate(w).prepare_start(Ui())
+    assert phases(w) == "starting_ui" and w.store.read_hooks is not None
+
+
+def test_a_question_at_start_is_no_deadline_and_only_for_a_pending_update(w: World) -> None:
+    su = selfupdate(w)
+    su.prepare_start(Ui())
+    su.user_wait(True)
+    assert not w.layout.health.exists()                                      # no update is waiting for us
+    pending(w)
+    su = selfupdate(w)
+    su.prepare_start(Ui())
+    su.user_wait(True)
     assert phases(w) == "waiting_for_user"
+    su.user_wait(False)
+    assert phases(w) == "starting_ui"
+    su.started()
+    su.user_wait(True)
+    assert phases(w) == "ui_up"
 
 
 def test_a_pending_file_for_another_version_or_our_own_process_is_ignored(w: World) -> None:

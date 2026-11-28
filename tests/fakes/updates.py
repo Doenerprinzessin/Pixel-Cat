@@ -115,6 +115,9 @@ class FakeSelfUpdate:
     def started(self) -> None:
         self.calls.append(("started", None))
 
+    def user_wait(self, waiting: bool) -> None:
+        self.calls.append(("user_wait", waiting))
+
     def install(self, release: Release, dmg: Path, ui) -> InstallResult:  # type: ignore[no-untyped-def]
         self.calls.append(("install", release.version))
         self.installed_dmg_bytes = dmg.read_bytes()

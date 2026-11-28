@@ -166,6 +166,14 @@ def test_a_platform_that_says_exit_ends_the_start_before_anything_is_loaded(star
     assert started_app.events == ["prepare_start"]
 
 
+def test_the_message_of_an_exit_at_start_is_shown(started_app) -> None:  # type: ignore[no-untyped-def]
+    from pixelcat.domain.updates import StartResult
+
+    started_app.updates.start_result = StartResult("exit", "Pixel Cat's files were changed.")
+    assert started_app.run() == 0
+    assert ("info", "Pixel Cat's files were changed.") in started_app.events
+
+
 def test_a_platform_without_self_update_starts_as_always(started_app) -> None:  # type: ignore[no-untyped-def]
     import dataclasses
 
@@ -184,6 +192,7 @@ def test_a_save_with_no_key_is_offered_a_fresh_start_before_the_app_is_made(star
     started_app.platform.secrets.answers("unprotect", lambda blob: (_ for _ in ()).throw(KeyMissing("no key")))
     assert started_app.run() == 0
     assert ("ask", ["Not now", "Start fresh"]) in started_app.events
+    assert [c for c in started_app.updates.calls if c[0] == "user_wait"] == [("user_wait", True), ("user_wait", False)]
     assert not (paths.data_dir() / "save.dat").exists()                     # moved aside: "Start fresh" was chosen
     assert any(p.name.startswith("unreadable-") for p in paths.data_dir().iterdir())
     assert persistence.last_load == "unreadable"

@@ -98,7 +98,7 @@ class MacSelfUpdate:
             hh = health.Health(ctx.layout.health, ctx.version)
 
             def read_hooks() -> None:
-                self._store.set_read_hooks((lambda: None, lambda: hh.write("starting_ui")))
+                self._store.set_read_hooks((lambda: hh.write("waiting_for_user"), lambda: hh.write("starting_ui")))
             flow = StartFlow(ctx, signer, code, installer, hh, self._store, read_hooks)
             self._parts = (signer, code, installer, hh, flow)
         return self._parts
@@ -151,6 +151,10 @@ class MacSelfUpdate:
             signer.seal_password()
         except Exception:  # noqa: BLE001
             log.exception("finishing the start failed")
+
+    def user_wait(self, waiting: bool) -> None:
+        if self.supported() and self._parts is not None:
+            self._parts[4].user_wait(waiting)
 
     def install(self, release: Release, dmg: Path, ui: ProgressUI) -> InstallResult:
         reason = self.blocked_reason()

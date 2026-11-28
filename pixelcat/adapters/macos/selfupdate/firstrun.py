@@ -108,27 +108,22 @@ class StartFlow:
 
     # ------------------------------------------------------------------ a pending update
     def adopt(self, pending: dict) -> None:
-        """We are the new version: take the data key from the old one if it serves it.  If not, the first
-        Keychain read may ask for the login password: say so in the health file (no deadline while the user
-        types), and say ``starting_ui`` again once the read is over."""
-        handed = False
+        """We are the new version: take the data key from the old one if it serves it.  The phase is ``starting_ui``
+        (timed); if the first Keychain read really happens (no handoff) it may ask for the login password, and the
+        read hooks say ``waiting_for_user`` (no deadline while the user types) just around it."""
         socket = pending.get("socket")
         if isinstance(socket, str) and socket:
             roots = [Path(str(pending.get("install_path") or self.ctx.bundle)),
                      Path(str(pending.get("backup_path") or self.layout.backup))]
             why = handoff.adopt(Path(socket), self.store, self.code, roots)
-            handed = why is None
             if why is None:
                 log.info("the old version handed over the data key")
             else:
                 log.warning("no key handoff: %s", why)
-        if handed or not self.key_may_exist():
-            self.health.write("starting_ui")
-        else:
-            self.set_read_hooks()
-            self.health.write("waiting_for_user")
+        self.set_read_hooks()
+        self.health.write("starting_ui")
 
-    def key_may_exist(self) -> bool:
-        data = self.layout.data
-        return any((data / n).exists() for n in ("save.dat", "save.bak")) or \
-            (self.layout.signing / "keychain-password.sealed").exists()
+    def user_wait(self, waiting: bool) -> None:
+        """A modal question to the user at start (main.py) isn't a hang: no deadline while it is open."""
+        if self.adopted is not None:
+            self.health.write("waiting_for_user" if waiting else "starting_ui")

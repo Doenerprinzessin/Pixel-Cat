@@ -106,8 +106,12 @@ def main() -> int:
     cfg = load_config()
     saved = load_state(secrets=platform.secrets, marks=platform.save_marks)
     if persistence.last_load in ("key_missing", "restorable"):
-        saved = persistence.resolve_locked_start(secrets=platform.secrets, marks=platform.save_marks,
-                                                 ask=start_ui.ask) or saved
+        platform.updates.user_wait(True)         # (a question the user may leave open isn't a hang)
+        try:
+            saved = persistence.resolve_locked_start(secrets=platform.secrets, marks=platform.save_marks,
+                                                     ask=start_ui.ask) or saved
+        finally:
+            platform.updates.user_wait(False)
     log.info("loaded the save: %s", persistence.last_load)
     if buildinfo.test_crash_before_ui():
         log.error("test build: crashing before the UI on purpose")

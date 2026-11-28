@@ -30,6 +30,7 @@ class SelfUpdatePort(Protocol):
     def arch(self) -> str: ...                       # "arm64" / "x86_64"
     def prepare_start(self, ui: StartUI) -> StartResult: ...   # before any secret is read; "exit": quit at once
     def started(self) -> None: ...                   # the UI is up
+    def user_wait(self, waiting: bool) -> None: ...  # a modal question is open at start: no deadline meanwhile
     def install(self, release: Release, dmg: Path, ui: ProgressUI) -> InstallResult: ...   # blocking
     def uninstall(self, keep_progress_to: Path | None) -> UninstallResult: ...
 
@@ -53,6 +54,9 @@ class NoUpdates:
         return StartResult("continue")
 
     def started(self) -> None:
+        pass
+
+    def user_wait(self, waiting: bool) -> None:
         pass
 
     def install(self, release: Release, dmg: Path, ui: ProgressUI) -> InstallResult:
