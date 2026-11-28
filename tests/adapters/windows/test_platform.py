@@ -77,6 +77,7 @@ DELEGATES = [
     ("input", "glide", (3, 4, 0.5, EV), inputs, "glide"),
     ("input", "pinch", (3, 4, 10.0, 90.0, 0.4, EV), inputs, "pinch"),
     ("input", "parse_combo", ("ctrl+s",), inputs, "parse_combo"),
+    ("input", "key_names", ([0x11, 0x53],), inputs, "key_names"),
     ("input", "press_combo", ([0x11, 0x53], 0.2, EV), inputs, "press_combo"),
     ("input", "type_text", ("hi", _ok, EV, 2, 0.01), inputs, "type_text"),
     ("input", "escape_watcher", (_cb,), escwatch, "EscWatcher"),

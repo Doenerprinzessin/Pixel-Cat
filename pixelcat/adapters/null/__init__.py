@@ -218,6 +218,9 @@ class NullInput:
             raise ValueError("no keys given")
         return parts
 
+    def key_names(self, keys: Keys) -> list[str] | None:
+        return None     # unchecked names: the profile reads the combo text
+
     def press_combo(self, keys: Keys, hold: float = 0.0, cancel: threading.Event | None = None) -> None:
         pass
 

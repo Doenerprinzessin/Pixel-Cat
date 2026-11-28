@@ -258,6 +258,12 @@ class InputPort(Protocol):
         """'ctrl+shift+s' -> keys for :meth:`press_combo`; raises ValueError for unknown keys."""
         ...
 
+    def key_names(self, keys: Keys) -> list[str] | None:
+        """What :meth:`press_combo` presses for ``keys``, in order, as canonical key names ("ctrl", "alt", "shift",
+        "win", "delete", "esc", "f4", "w" ...: the names of the profile's closing / system shortcuts), for
+        press_keys' safety check; None: the check reads the combo text with the profile instead."""
+        ...
+
     def press_combo(self, keys: Keys, hold: float = 0.0, cancel: threading.Event | None = None) -> None:
         """Press keys in order and release them in reverse (after ``hold`` seconds); always released."""
         ...

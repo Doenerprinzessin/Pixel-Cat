@@ -63,7 +63,7 @@ class Profile:
     # (primary, doc_end and zoom are key names as the model writes them: map them with key_aliases before
     # InputPort.holding, which only knows the canonical names)
     closing_keys: frozenset[str] = _CLOSING_KEYS        # compared after normalize_combo
-    system_keys: frozenset[str] = _SYSTEM_KEYS          # (on Windows: as written)
+    system_keys: frozenset[str] = _SYSTEM_KEYS          # (Windows: read like the combos, see combo_names)
     key_aliases: tuple[tuple[str, str], ...] = ()        # key names the user may write -> the canonical names
     # key names the keyboard input may type with shift ('!', 'plus' on a Mac): shift is then held from that key on
     shifted_keys: frozenset[str] = frozenset()
@@ -87,23 +87,28 @@ class Profile:
         :data:`MODIFIER_ORDER` ("cmd+option+esc" -> "alt+win+esc").  Without aliases (Windows) it stays as it is."""
         if not self.key_aliases:
             return combo
-        return self._normalized(self._keys(combo))
+        return self.chord(self._keys(combo))
 
     def combo_names(self, combo: str) -> set[str]:
-        """The shortcuts a combo presses, normalized: the whole combo and, for every key that isn't a held key,
-        that key with the held keys written before it (keys are pressed in order: "cmd+q+w" presses cmd+q and
-        cmd+w, "q+cmd" no shortcut).  A key of :attr:`shifted_keys` may press shift first, held for it and every
-        later key ("cmd+option+!+q" presses cmd+option+shift+q), or not (the layout types it unshifted): both
-        readings count.  Without aliases (Windows) just ``{combo}``."""
+        """The shortcuts a combo presses, normalized (:meth:`chords` of its keys).  A key of :attr:`shifted_keys`
+        may press shift first, held for it and every later key ("cmd+option+!+q" presses cmd+option+shift+q), or
+        not (the layout types it unshifted): both readings count.  Without aliases (Windows) just ``{combo}``:
+        there press_keys reads the keys the keyboard input parsed (``InputPort.key_names``) with :meth:`chords`."""
         if not self.key_aliases:
             return {combo}
         parts = self._keys(combo)
         names: set[str] = set()
         for at in [None] + [i for i, k in enumerate(parts) if k in self.shifted_keys]:
-            keys = parts if at is None else parts[:at] + ["shift"] + parts[at:]
-            names |= {self._normalized(keys)} | {self._normalized([m for m in keys[:i] if m in MODIFIER_ORDER] + [k])
-                                                 for i, k in enumerate(keys) if k not in MODIFIER_ORDER}
+            names |= self.chords(parts if at is None else parts[:at] + ["shift"] + parts[at:])
         return names
+
+    @classmethod
+    def chords(cls, keys: list[str]) -> set[str]:
+        """The shortcuts keys pressed in this order press, each as :meth:`chord`: all of them and, for every key
+        that isn't a held key, that key with the held keys pressed before it ("ctrl+w+q" presses ctrl+w and
+        ctrl+q, "q+ctrl" no shortcut)."""
+        return {cls.chord(keys)} | {cls.chord([m for m in keys[:i] if m in MODIFIER_ORDER] + [k])
+                                    for i, k in enumerate(keys) if k not in MODIFIER_ORDER}
 
     def _keys(self, combo: str) -> list[str]:
         aliases = dict(self.key_aliases)
@@ -113,8 +118,10 @@ class Profile:
             return [combo]
 
     @staticmethod
-    def _normalized(parts: list[str]) -> str:
-        held, key = parts[:-1], parts[-1:]
+    def chord(keys: list[str]) -> str:
+        """Canonical key names as one shortcut: the held keys first, the modifiers among them in
+        :data:`MODIFIER_ORDER` and once (["win", "ctrl", "ctrl", "d"] -> "ctrl+win+d")."""
+        held, key = keys[:-1], keys[-1:]
         mods = [m for m in MODIFIER_ORDER if m in held]
         return "+".join(mods + [k for k in held if k not in MODIFIER_ORDER] + key)
 

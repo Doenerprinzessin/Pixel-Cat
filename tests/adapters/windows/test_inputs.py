@@ -83,6 +83,24 @@ def test_parse_combo_punctuation_uses_the_keyboard_layout(inp):
         inputs.parse_combo("ä")
 
 
+@pytest.mark.parametrize("combo, names", [
+    ("Control + Windows + ENTF", ["ctrl", "win", "delete"]), ("strg+alt+del", ["ctrl", "alt", "delete"]),
+    ("super+meta+cmd+l", ["win", "win", "win", "l"]), ("ctrl+shift+escape", ["ctrl", "shift", "esc"]),
+    ("alt++F4", ["alt", "f4"]), ("+ctrl+w+q", ["ctrl", "w", "q"]), ("ctrl++", ["ctrl"]), ("+", ["plus"]),
+    ("return", ["enter"]), ("cmd+1", ["win", "1"]),
+])
+def test_key_names_read_what_parse_combo_gives(inp, combo, names):
+    assert inputs.key_names(inputs.parse_combo(combo)) == names
+
+
+def test_key_names_name_a_layout_character_by_the_key_pressed_without_its_shift_state(inp):
+    inp.u.VkKeyScanW.result = lambda ch: {"!": 0x131, "#": 0x1BF, "ц": 0x57, "\x17": 0x257}[ch]
+    assert inputs.key_names(inputs.parse_combo("ctrl+!")) == ["ctrl", "1"]        # shift+1: just the 1 key
+    assert inputs.key_names(inputs.parse_combo("ctrl+#")) == ["ctrl", "vkbf"]
+    assert inputs.key_names(inputs.parse_combo("ctrl+Ц")) == ["ctrl", "w"]         # a Russian layout's W key
+    assert inputs.key_names(inputs.parse_combo("ctrl+\x17")) == ["ctrl", "w"]     # ctrl-W's character: the W key
+
+
 @pytest.mark.parametrize("combo, message", [("ctrl+hyper", "unknown key 'hyper'"), ("", "no keys given"),
                                             ("   ", "no keys given")])
 def test_parse_combo_rejects(inp, combo, message):

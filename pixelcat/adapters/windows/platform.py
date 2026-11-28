@@ -225,6 +225,9 @@ class WindowsInput:
     def parse_combo(self, combo: str) -> Keys:
         return inputs.parse_combo(combo)
 
+    def key_names(self, keys: Keys) -> list[str] | None:
+        return inputs.key_names(keys)
+
     def press_combo(self, keys: Keys, hold: float = 0.0, cancel: threading.Event | None = None) -> None:
         inputs.press_combo(keys, hold, cancel)
 

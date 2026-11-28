@@ -64,6 +64,15 @@ def test_windows_keeps_combos_as_written(combo: str) -> None:
     assert WINDOWS.combo_names(combo) == {combo}
 
 
+@pytest.mark.parametrize(("keys", "chords"), [
+    (["ctrl", "w", "q"], {"ctrl+w+q", "ctrl+w", "ctrl+q"}), (["w", "ctrl", "q"], {"ctrl+w+q", "w", "ctrl+q"}),
+    (["q", "ctrl"], {"q+ctrl", "q"}), (["win", "ctrl", "ctrl", "d"], {"ctrl+win+d"}),
+    (["shift", "ctrl", "w"], {"ctrl+shift+w"}),
+])
+def test_chords_are_the_shortcuts_keys_pressed_in_order_press(keys: list[str], chords: set[str]) -> None:
+    assert Profile.chords(keys) == chords
+
+
 @pytest.mark.parametrize(("combo", "normalized"), [
     ("cmd+q", "win+q"), ("command+option+esc", "alt+win+esc"), ("win+ctrl+d", "ctrl+win+d"),
     ("shift+cmd+w", "shift+win+w"), ("opt+shift+cmd+q", "alt+shift+win+q"), ("f5", "f5"), ("ctrl+fn+x", "ctrl+fn+x"),

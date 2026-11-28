@@ -621,6 +621,27 @@ class ToolBox:
             raise ToolError(f"{key} must be a number") from None
         return max(lo, min(hi, v)) if v == v else default
 
+    def _shortcuts(self, combos: list[tuple[str, Any]]) -> tuple[set[str], frozenset[str], frozenset[str]]:
+        """press_keys' safety check: the shortcuts the parsed combos press, and the profile's closing and system
+        shortcuts, read alike.  With the names the keyboard input gives for the keys it will press
+        (``InputPort.key_names``, Windows: any spelling of a shortcut, as pressed); else the profile reads the
+        combo texts (``Profile.combo_names``, macOS)."""
+        inp, p = self.platform.input, self.profile
+        named = [inp.key_names(keys) for _, keys in combos]
+        if any(n is None for n in named):
+            return (set().union(*(p.combo_names(c.replace("control", "ctrl").replace("windows", "win"))
+                                  for c, _ in combos)), p.closing_keys, p.system_keys)
+
+        def listed(shortcuts: frozenset[str]) -> frozenset[str]:
+            out = set()
+            for s in shortcuts:
+                try:
+                    out.add(p.chord(inp.key_names(inp.parse_combo(s)) or [s]))
+                except ValueError:
+                    out.add(s)
+            return frozenset(out)
+        return set().union(*(p.chords(n) for n in named if n)), listed(p.closing_keys), listed(p.system_keys)
+
     def _held(self, a: dict[str, Any]) -> list[str]:
         """Keys held down during a mouse action (ctrl-click, shift-drag...)."""
         aliases = self.profile.key_alias_map()     # (empty on Windows)
@@ -896,11 +917,10 @@ class ToolBox:
             a["_hold"] = min(hold, 60.0 / len(combos))
             a["_held"] = f" (held {a['_hold']:g} s)" if a["_hold"] >= 0.1 else ""
             self._target(a)
-            names = set().union(*(self.profile.combo_names(c[0].replace("control", "ctrl").replace("windows", "win"))
-                                  for c in combos))
-            if names & self.profile.closing_keys:
+            names, closing, system = self._shortcuts(combos)
+            if names & closing:
                 a["_confirm"] = "hard"
-            if names & self.profile.system_keys or ag.is_command_line(a["_hwnd"]):
+            if names & system or ag.is_command_line(a["_hwnd"]):
                 a["_force_confirm"] = True
         elif name == "scroll":
             d = str(a["direction"]).strip().lower()

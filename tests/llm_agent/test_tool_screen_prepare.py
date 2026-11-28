@@ -1,10 +1,14 @@
 """ToolBox.prepare for the screen tools (eyes and hands): targets, spots, keys and guard-rail flags."""
 from __future__ import annotations
 
+import random
+
 import pytest
 
+from adapters.windows.fakes import FakeDLL
 from llm_agent.agent_fakes import OWN_PID, el
 from pixelcat import domain
+from pixelcat.adapters.windows import inputs
 from pixelcat.llm import tools
 from pixelcat.llm.agent import Shot
 from pixelcat.llm.tools import ToolBox, ToolError
@@ -204,6 +208,107 @@ def test_closing_shortcuts_are_a_hard_confirm(tb: ToolBox, keys: str) -> None:
 @pytest.mark.parametrize("keys", ["win+r", "win+x", "ctrl+shift+esc", "ctrl+alt+del", "control+alt+delete"])
 def test_system_shortcuts_always_ask(tb: ToolBox, keys: str) -> None:
     assert prep(tb, "press_keys", keys=keys)[0]["_force_confirm"] is True
+
+
+# VkKeyScanW of a US layout (shift state in the high byte), a Russian layout's ц/й (the W and Q keys) and
+# control characters (ctrl-W, ctrl-Q, Esc)
+_LAYOUT = {"!": 0x131, "?": 0x1BF, "#": 0x133, "-": 0xBD, "=": 0xBB, "[": 0xDB, "/": 0xBF, "_": 0x1BD,
+           "ц": 0x57, "й": 0x51, "д": 0x4C, "к": 0x52, "\x17": 0x257, "\x11": 0x251, "\x1b": 0x1B}
+CTRL, SHIFT, ALT, WIN, ESC, DEL, F4 = 0x11, 0x10, 0x12, 0x5B, 0x1B, 0x2E, 0x73
+# the closing and system shortcuts as key codes (held modifiers, key), written out independently of the check
+_CLOSING_VK = {(frozenset({ALT}), F4), (frozenset({CTRL}), ord("W")), (frozenset({CTRL, SHIFT}), ord("W")),
+               (frozenset({CTRL}), ord("Q")), (frozenset({CTRL}), F4), (frozenset({SHIFT}), DEL),
+               (frozenset({WIN}), ord("L"))}
+_SYSTEM_VK = {(frozenset({WIN}), ord("R")), (frozenset({WIN}), ord("X")), (frozenset({CTRL, SHIFT}), ESC),
+              (frozenset({CTRL, ALT}), DEL), (frozenset({WIN, CTRL}), ord("D"))}
+
+
+@pytest.fixture
+def win_keys(tb: ToolBox, desk, monkeypatch: pytest.MonkeyPatch) -> list[int]:  # type: ignore[no-untyped-def]
+    """press_keys with the real Windows keyboard input (``inputs.parse_combo`` / ``key_names``, VkKeyScanW
+    faked with :data:`_LAYOUT`); returns the key codes ``inputs.press_combo`` sends down (SendInput faked)."""
+    down: list[int] = []
+
+    def send(n, arr, size):  # type: ignore[no-untyped-def]
+        down.extend(arr[i].u.ki.wVk for i in range(n) if not arr[i].u.ki.dwFlags & inputs.KEYEVENTF_KEYUP)
+        return n
+
+    u32 = FakeDLL("user32")
+    u32.VkKeyScanW.result = lambda ch: _LAYOUT.get(ch, -1)
+    u32.SendInput.result = send
+    monkeypatch.setattr(inputs, "u32", u32)
+    monkeypatch.setattr(inputs, "_wait", lambda seconds, cancel: True)
+    desk.platform.input.answers("parse_combo", inputs.parse_combo)
+    desk.platform.input.answers("key_names", inputs.key_names)
+    return down
+
+
+@pytest.mark.parametrize("keys", [
+    "alt++f4", "alt + + f4", "+alt+f4", "alt+f4+", "ALT++F4", "Strg+W", "control++w", "+ctrl+w", "ctrl+w+",
+    "ctrl+ctrl+w", "shift+ctrl+w", "ctrl+w+q", "w+ctrl+q", "ctrl+q+s", "ctrl+entf+f4", "shift+del", "shift+entf",
+    "SHIFT++DELETE", "win++l", "Windows++L", "super+l", "meta+l", "cmd+l", "tab ctrl++w", "ctrl+s, +alt+f4",
+    "ctrl+Ц", "ctrl+\x17", "ctrl+й",
+])
+def test_every_spelling_of_a_closing_shortcut_is_a_hard_confirm(win_keys: list[int], tb: ToolBox, keys: str) -> None:
+    a, _ = prep(tb, "press_keys", keys=keys)
+    assert a["_confirm"] == "hard" and "_force_confirm" not in a
+
+
+@pytest.mark.parametrize("keys", [
+    "win++r", "+win+r", "win+r+", "WIN + + R", "windows++x", "super+r", "cmd+x", "ctrl+shift+escape",
+    "shift+ctrl+esc", "ctrl+shift+\x1b", "strg+alt+entf", "alt+ctrl+del", "ctrl+alt++delete", "ctrl+win+d",
+    "win+ctrl+d+", "control+windows+d", "tab win++r", "win+к",
+])
+def test_every_spelling_of_a_system_shortcut_always_asks(win_keys: list[int], tb: ToolBox, keys: str) -> None:
+    assert prep(tb, "press_keys", keys=keys)[0]["_force_confirm"] is True
+
+
+@pytest.mark.parametrize("keys", ["ctrl+s", "ctrl++", "q+ctrl", "w+alt", "ctrl+!", "alt+tab", "ctrl+alt+w", "win+d"])
+def test_other_keys_still_need_no_confirmation(win_keys: list[int], tb: ToolBox, keys: str) -> None:
+    a, _ = prep(tb, "press_keys", keys=keys)
+    assert "_confirm" not in a and "_force_confirm" not in a
+
+
+_MODS = ["ctrl", "control", "strg", "CTRL", "alt", "Alt", "shift", "win", "windows", "super", "meta", "cmd"]
+_KEYS = ["w", "q", "l", "r", "x", "d", "f4", "F4", "esc", "escape", "delete", "del", "entf", "s", "tab", "1", "!",
+         "?", "ц", "Й", "\x17", "\x11", "\x1b", "plus", "minus", "-", "f5"]
+
+
+def _press_keys_args() -> list[str]:
+    rnd = random.Random(20261128)
+    out = []
+    for _ in range(3000):
+        combos = []
+        for _ in range(rnd.randint(1, 3)):
+            parts = [rnd.choice(_MODS + _MODS + _KEYS) for _ in range(rnd.randint(1, 5))]
+            text = "".join(p + rnd.choice(["+", "+", "+", "++", " + ", "+ +"]) for p in parts[:-1]) + parts[-1]
+            combos.append(rnd.choice(["", "", "+", " + "]) + text + rnd.choice(["", "", "+", " +"]))
+        out.append(rnd.choice([" ", ", ", ";"]).join(combos))
+    return out
+
+
+def test_press_keys_asks_exactly_when_the_keys_it_presses_hold_a_closing_or_system_shortcut(
+        win_keys: list[int], tb: ToolBox) -> None:
+    dangerous = 0
+    for keys in _press_keys_args():
+        try:
+            a, _ = prep(tb, "press_keys", keys=keys)
+        except ToolError:
+            continue                                    # (refused: nothing is pressed)
+        chords = set()
+        for _name, vks in a["_combos"]:                 # pressed as agent.keys does, one combo after the other
+            win_keys.clear()
+            inputs.press_combo(vks)
+            held: set[int] = set()
+            for vk in win_keys:
+                if vk in inputs.MODIFIERS:
+                    held.add(vk)
+                else:
+                    chords.add((frozenset(held), vk))
+        closing, system = bool(chords & _CLOSING_VK), bool(chords & _SYSTEM_VK)
+        assert (a.get("_confirm") == "hard", a.get("_force_confirm", False)) == (closing, system), (keys, chords)
+        dangerous += closing or system
+    assert dangerous > 400
 
 
 def test_keys_into_a_command_line_always_ask(tb: ToolBox) -> None:

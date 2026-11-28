@@ -143,6 +143,18 @@ VK: dict[str, int] = {
 VK.update({f"f{i}": 0x6F + i for i in range(1, 25)})
 MODIFIERS = {0x11, 0x10, 0x12, 0x5B}
 _EXTENDED = {0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, 0x5B, 0x5D, 0x6F, 0x90, 0xAD, 0xAE, 0xAF}
+# VK code -> its canonical name (its first name above): how press_keys' safety check reads the parsed keys
+_NAMES: dict[int, str] = {}
+for _name, _vk in VK.items():
+    _NAMES.setdefault(_vk, _name)
+
+
+def key_names(keys: list[int]) -> list[str]:
+    """The keys :func:`parse_combo` gave (and :func:`press_combo` presses, in this order) as canonical names:
+    [VK_CONTROL, 'W'] -> ['ctrl', 'w'].  A character's key from the layout (``VkKeyScanW``, pressed without its
+    shift state) is named by its VK code: a letter or digit, else 'vk' and the hex code ('vkbf')."""
+    return [_NAMES.get(vk) or (chr(vk).lower() if 0x30 <= vk <= 0x39 or 0x41 <= vk <= 0x5A else f"vk{vk:02x}")
+            for vk in keys]
 
 
 def _key_input(vk: int, up: bool) -> INPUT:

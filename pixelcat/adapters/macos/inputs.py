@@ -369,6 +369,9 @@ class MacInput:
     def parse_combo(self, combo: str) -> Keys:
         return keys.parse_combo(combo)
 
+    def key_names(self, keys: Keys) -> list[str] | None:
+        return None     # the Mac profile reads the combo text (domain.profile.split_combo, as keys.parse_combo)
+
     def press_combo(self, keys: Keys, hold: float = 0.0, cancel: threading.Event | None = None) -> None:
         self._require()
         codes = list(keys)
