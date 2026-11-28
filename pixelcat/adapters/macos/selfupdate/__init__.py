@@ -33,7 +33,7 @@ class Keys:
     """The data-key store as the self-update uses it: ``MacSecretStore`` plus its self-update functions."""
 
     def __init__(self, store: Any) -> None:
-        self._store = store if hasattr(store, "export_key") else Keys(store)
+        self._store = store
 
     def protect(self, data: bytes) -> bytes:
         return self._store.protect(data)
@@ -62,7 +62,7 @@ class MacSelfUpdate:
                  acquire_lock: Callable[[], bool] | None = None, autostart_off: Callable[[], bool] | None = None,
                  marks_file: Callable[[], Path] | None = None, host: Host | None = None,
                  ctx: Context | None = None, code: codesig.CodeSigning | None = None) -> None:
-        self._store = store
+        self._store = store if hasattr(store, "export_key") else Keys(store)
         self._code = code
         self._release, self._acquire = release_lock, acquire_lock
         self._autostart_off = autostart_off or (lambda: True)
