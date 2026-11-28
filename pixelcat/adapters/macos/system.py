@@ -204,6 +204,14 @@ class MacSystem:
         _lock_file = fh
         return True
 
+    def release_single_instance(self) -> None:
+        """Let go of the instance lock (the self-update does it right before it starts the new version, so the
+        new one can take it; :meth:`acquire_single_instance` takes it again)."""
+        global _lock_file
+        if _lock_file is not None:
+            _lock_file.close()          # (closing drops the flock)
+            _lock_file = None
+
     def create_quit_event(self) -> int:
         return 0        # no installer on macOS: nothing asks the cat to quit
 

@@ -55,3 +55,14 @@ class Layout:
 
     def failed_app(self, install: Path, version: str) -> Path:
         return self.failed / f"{install.stem}-{version}.failed"
+
+
+@dataclass(frozen=True)
+class Context:
+    """What this copy of the app is."""
+
+    layout: Layout
+    bundle: Path | None            # the .app it runs from (None: a source run)
+    bundle_id: str
+    version: str
+    dev: bool                      # the dev channel (its own data folder, Keychain service and signing name)

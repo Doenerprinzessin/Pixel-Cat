@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import re
 import subprocess
+import json
+import plistlib
+import shutil
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +38,10 @@ class FakeTools:
         self.xattrs = ""                            # what ``xattr -r`` prints
         self.signed: list[str] = []
         self.dr_leaf = SHA1
+        self.dmgs: dict[Path, Path] = {}            # a dmg file -> the folder that is its content
+        self.mounts: set[Path] = set()
+        self.ps_output = ""
+        self.on_tccutil: Callable[[], None] = lambda: None
         self.refuse_restore = False                 # a restore of the list doesn't take
 
     def __call__(self, argv: list[str], timeout: float, input: str | None = None,
@@ -116,6 +124,41 @@ class FakeTools:
         rc = self.fail.get("codesign:" + Path(target).name, 0)
         return rc, "", "boom" if rc else ""
 
+    # -- disk images, copies, LaunchServices, processes
+    def _hdiutil(self, argv: list[str], input: str | None, env: Any) -> tuple[int, str, str]:
+        if argv[1] == "attach":
+            mount, dmg = Path(argv[argv.index("-mountpoint") + 1]), Path(argv[-1])
+            self.events.append("attach")
+            shutil.copytree(self.dmgs[dmg], mount, symlinks=True, dirs_exist_ok=True)
+            self.mounts.add(mount)
+            return 0, "", ""
+        self.events.append("detach")
+        mount = Path(argv[-1])
+        shutil.rmtree(mount, ignore_errors=True)
+        self.mounts.discard(mount)
+        return 0, "", ""
+
+    def _ditto(self, argv: list[str], input: str | None, env: Any) -> tuple[int, str, str]:
+        self.events.append("ditto")
+        shutil.copytree(argv[1], argv[2], symlinks=True)
+        return 0, "", ""
+
+    def _lsregister(self, argv: list[str], input: str | None, env: Any) -> tuple[int, str, str]:
+        self.events.append("lsregister -u " + Path(argv[-1]).name)
+        return 0, "", ""
+
+    def _tccutil(self, argv: list[str], input: str | None, env: Any) -> tuple[int, str, str]:
+        self.events.append("tccutil " + " ".join(argv[1:]))
+        self.on_tccutil()
+        return 0, "", ""
+
+    def _open(self, argv: list[str], input: str | None, env: Any) -> tuple[int, str, str]:
+        self.events.append("open " + Path(argv[-1]).name)
+        return 0, "", ""
+
+    def _ps(self, argv: list[str], input: str | None, env: Any) -> tuple[int, str, str]:
+        return 0, self.ps_output, ""
+
     def _xattr(self, argv: list[str], input: str | None, env: Any) -> tuple[int, str, str]:
         if argv[1] == "-r":
             return 0, self.xattrs, ""
@@ -147,6 +190,7 @@ class FakeCode:
 
     def __init__(self, own: str | None = f'identifier "x" and certificate leaf = H"{SHA1}"') -> None:
         self.own = own
+        self.staged: str | None = None
         self.bundles: dict[str, str | None] = {}       # path -> declared DR (default: ours)
         self.invalid: set[str] = set()                 # paths failing the static check
         self.peers: dict[bytes, codesig.Peer] = {}
@@ -158,7 +202,11 @@ class FakeCode:
         return self.own
 
     def bundle_requirement(self, path: Path) -> str | None:
-        return self.bundles.get(str(path), self.own)
+        if str(path) in self.bundles:
+            return self.bundles[str(path)]
+        if self.staged is not None and "staging.noindex" in str(path):
+            return self.staged                          # a staged copy that was signed with the local identity
+        return self.own
 
     def check_bundle(self, path: Path, requirement: str | None = None) -> codesig.Check:
         self.checked.append((str(path), requirement))
@@ -169,3 +217,96 @@ class FakeCode:
     def check_peer(self, token: bytes, requirement: str) -> codesig.Peer:
         self.peer_checks.append((token, requirement))
         return self.peers.get(token, self.default_peer)
+
+
+class FakeStore:
+    """The data-key store as the installer, the hand-over and the uninstall see it."""
+
+    def __init__(self, key: bytes | None = bytes(range(32))) -> None:
+        self.key = key
+        self.adopted: list[bytes] = []
+        self.deleted = 0
+        self.read_hooks: Any = None
+        self.exists = False
+
+    def export_key(self) -> bytes | None:
+        return self.key
+
+    def adopt_key(self, key: bytes) -> None:
+        self.adopted.append(key)
+        self.key = key
+
+    def delete_key(self) -> None:
+        self.deleted += 1
+
+    def key_exists(self) -> bool:
+        return self.exists
+
+    def protect(self, data: bytes) -> bytes:
+        return b"SEALED:" + data[::-1]
+
+    def unprotect(self, blob: bytes) -> bytes:
+        return blob.removeprefix(b"SEALED:")[::-1]
+
+
+def make_bundle(path: Path, version: str, bundle_id: str = "io.test.pixelcat", marker: str = "") -> Path:
+    """A tiny bundle: an Info.plist, a 'main executable' and a marker telling which build it is."""
+    (path / "Contents" / "MacOS").mkdir(parents=True, exist_ok=True)
+    (path / "Contents" / "Info.plist").write_bytes(plistlib.dumps({
+        "CFBundleIdentifier": bundle_id, "CFBundleShortVersionString": version, "CFBundleExecutable": "PixelCat"}))
+    (path / "Contents" / "MacOS" / "PixelCat").write_bytes(b"\xcf\xfa\xed\xfe" + b"\x00" * 12)
+    (path / "Contents" / "marker").write_text(marker or version)
+    return path
+
+
+def marker(app: Path) -> str:
+    return (app / "Contents" / "marker").read_text()
+
+
+class FakeHost:
+    """``install.Host``: records, never starts anything; a scripted "new process" writes health phases as the fake
+    clock moves (``script``: (seconds after the open, phase)); ``alive_pids`` tells who lives."""
+
+    PID = 4242
+
+    def __init__(self, events: list[str]) -> None:
+        from pixelcat.adapters.macos.selfupdate import install
+
+        self.events = events
+        self.host = install.Host(lambda: events.append("release_lock"), self._acquire)
+        self.now = 0.0
+        self.script: list[tuple[float, str]] = []
+        self.health_file: Path | None = None
+        self.version = ""
+        self.alive_pids: set[int] = {self.PID}
+        self.opened_at: float | None = None
+        self.host.sleep = self.advance
+        self.host.clock = lambda: self.now
+        self.host.alive = lambda pid: pid in self.alive_pids
+        self.host.kill_app = lambda app: events.append("kill " + app.name)
+        self.host.open_app = self.open_app
+        self.on_open: Callable[[Path], None] = lambda app: None
+        self.opens: list[Path] = []
+        self.open_error: Exception | None = None
+
+    def _acquire(self) -> bool:
+        self.events.append("acquire_lock")
+        return True
+
+    def open_app(self, app: Path) -> None:
+        self.events.append("open " + app.name)
+        self.opens.append(app)
+        if self.open_error:
+            raise self.open_error
+        self.opened_at = self.now
+        self.on_open(app)
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+        if self.opened_at is None or self.health_file is None:
+            return
+        due = [item for item in self.script if self.opened_at + item[0] <= self.now]
+        for item in due:
+            self.script.remove(item)
+            self.health_file.write_text(json.dumps({"version": self.version, "pid": self.PID,
+                                                    "phase": item[1], "t": self.now}))
