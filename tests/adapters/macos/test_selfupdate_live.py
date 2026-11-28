@@ -292,14 +292,14 @@ def test_the_data_key_is_handed_over_and_re_written_in_a_throwaway_keychain(tmp_
     try:
         old, new = keychain.MacSecretStore(), keychain.MacSecretStore()
         blob = old.protect(b"live")
-        assert old.key_exists()
-        key = old.export_key()
+        assert keychain.key_exists(old)
+        key = keychain.export_key(old)
         assert key and len(key) == 32
-        new.adopt_key(key)
+        keychain.adopt_key(new, key)
         assert new.unprotect(blob) == b"live"
         assert keychain.MacSecretStore().unprotect(blob) == b"live"         # read afresh from the keychain
-        old.adopt_key(key)                                                   # the rollback re-writes it again
-        new.delete_key()
+        keychain.adopt_key(old, key)                                                   # the rollback re-writes it again
+        keychain.delete_key(new)
         with pytest.raises(Exception, match="no Pixel Cat key"):
             keychain.MacSecretStore().unprotect(blob)
     finally:

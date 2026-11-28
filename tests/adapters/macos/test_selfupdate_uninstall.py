@@ -92,7 +92,7 @@ def test_a_source_run_has_no_app_to_trash(s: Setup) -> None:
 def test_the_instance_lock_can_be_released_and_taken_again(isolated_dirs: Path) -> None:
     sysm = system.MacSystem()
     assert sysm.acquire_single_instance() is True
-    sysm.release_single_instance()
+    system.release_single_instance()
     assert system._lock_file is None
     import fcntl
 
@@ -104,4 +104,4 @@ def test_the_instance_lock_can_be_released_and_taken_again(isolated_dirs: Path) 
     finally:
         other.close()
     assert sysm.acquire_single_instance() is True
-    sysm.release_single_instance()
+    system.release_single_instance()

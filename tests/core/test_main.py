@@ -46,7 +46,7 @@ def test_installer_needs_the_built_exe(app_main, capsys: pytest.CaptureFixture) 
 
 
 @pytest.mark.parametrize("argv", [["--install"], ["--uninstall", "--quiet"]])
-def test_on_a_mac_the_installer_says_there_is_none_yet(monkeypatch, capsys, argv: list[str]) -> None:  # type: ignore[no-untyped-def]
+def test_on_a_mac_from_source_the_build_hint_says_how_to_get_the_app(monkeypatch, capsys, argv: list[str]) -> None:  # type: ignore[no-untyped-def]
     import main
     from pixelcat.adapters.macos import storage
     from pixelcat.adapters.macos.profile import MAC
@@ -57,7 +57,7 @@ def test_on_a_mac_the_installer_says_there_is_none_yet(monkeypatch, capsys, argv
     monkeypatch.delattr(sys, "frozen", raising=False)
     monkeypatch.setattr(sys, "argv", ["main.py", *argv])
     assert main.main() == 1
-    assert capsys.readouterr().out == storage.NO_INSTALLER + "\n"
+    assert capsys.readouterr().out == MAC.build_hint + "\n" and "build_mac.py --dev" in MAC.build_hint
     assert platform.system.calls == []
 
 

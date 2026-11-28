@@ -144,7 +144,7 @@ class MacSecretStore:
         self._lock = threading.Lock()
         self._cache: dict[str, bytes] = {}            # service -> data key
         # the self-update's health phases: called around the first read of the key (it may ask for a password)
-        self.read_hooks: tuple[Callable[[], None], Callable[[], None]] | None = None
+        self._read_hooks: tuple[Callable[[], None], Callable[[], None]] | None = None
 
     def _key(self, create: bool) -> bytes:
         svc = service()
@@ -152,7 +152,7 @@ class MacSecretStore:
             key = self._cache.get(svc)
             if key is not None:
                 return key
-            hooks = self.read_hooks
+            hooks = self._read_hooks
             if hooks:
                 hooks[0]()
             try:
@@ -197,43 +197,54 @@ class MacSecretStore:
         enc, mac = _keys(key)
         return savecrypt.unseal_keyed(enc, mac, blob[len(header):], header)
 
-    # ------------------------------------------------------------------ self-update
-    def key_exists(self) -> bool:
-        """True if the key was already read or made in this run (never asks the Keychain)."""
-        with self._lock:
-            return service() in self._cache
 
-    def export_key(self) -> bytes | None:
-        """The data key for the next version (this run's, else read: this version owns the item, so no prompt);
-        None if there is none or it can't be read."""
-        try:
-            with self._lock:
-                svc = service()
-                key = self._cache.get(svc) or _read(svc)
-        except (SecretStoreUnavailable, OSError):
-            return None
-        return key if key is not None and len(key) == KEY_LEN else None
+# ------------------------------------------------------------------ self-update (functions: the SecretStore port
+# has just protect and unprotect)
+def key_exists(store: MacSecretStore) -> bool:
+    """True if the key was already read or made in this run (never asks the Keychain)."""
+    with store._lock:
+        return service() in store._cache
 
-    def adopt_key(self, key: bytes) -> None:
-        """Re-write the key item with ``key`` (``SecItemUpdate``; added if there is none): this version becomes its
-        partition owner, so it reads the item without a password prompt.  Raises SecretStoreUnavailable."""
-        if len(key) != KEY_LEN:
-            raise SecretStoreUnavailable("the data key handed over has the wrong size")
-        with self._lock:
+
+def export_key(store: MacSecretStore) -> bytes | None:
+    """The data key for the next version (this run's, else read: this version owns the item, so no prompt);
+    None if there is none or it can't be read."""
+    try:
+        with store._lock:
             svc = service()
-            status = _update(svc, key)
-            if status == NOT_FOUND:
-                status = _add(svc, key)
-            if status != OK:
-                raise _error(status, "re-writing the data key")
-            self._cache[svc] = key
+            key = store._cache.get(svc) or _read(svc)
+    except (SecretStoreUnavailable, OSError):
+        return None
+    return key if key is not None and len(key) == KEY_LEN else None
 
-    def delete_key(self) -> None:
-        """Delete the key item (uninstall).  Raises SecretStoreUnavailable."""
-        sec = _sec()
-        with self._lock:
-            svc = service()
-            status = int(sec.SecItemDelete(_item(sec, svc)))
-            if status not in (OK, NOT_FOUND):
-                raise _error(status, "deleting the data key")
-            self._cache.pop(svc, None)
+
+def adopt_key(store: MacSecretStore, key: bytes) -> None:
+    """Re-write the key item with ``key`` (``SecItemUpdate``; added if there is none): this version becomes its
+    partition owner, so it reads the item without a password prompt.  Raises SecretStoreUnavailable."""
+    if len(key) != KEY_LEN:
+        raise SecretStoreUnavailable("the data key handed over has the wrong size")
+    with store._lock:
+        svc = service()
+        status = _update(svc, key)
+        if status == NOT_FOUND:
+            status = _add(svc, key)
+        if status != OK:
+            raise _error(status, "re-writing the data key")
+        store._cache[svc] = key
+
+
+def delete_key(store: MacSecretStore) -> None:
+    """Delete the key item (uninstall).  Raises SecretStoreUnavailable."""
+    sec = _sec()
+    with store._lock:
+        svc = service()
+        status = int(sec.SecItemDelete(_item(sec, svc)))
+        if status not in (OK, NOT_FOUND):
+            raise _error(status, "deleting the data key")
+        store._cache.pop(svc, None)
+
+
+def set_read_hooks(store: MacSecretStore, hooks: tuple[Callable[[], None], Callable[[], None]] | None) -> None:
+    """Call ``hooks[0]`` before and ``hooks[1]`` after the first read of the key (the self-update's health phases:
+    the read may ask for the login password)."""
+    store._read_hooks = hooks

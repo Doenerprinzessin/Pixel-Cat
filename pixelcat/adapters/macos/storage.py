@@ -106,30 +106,32 @@ class MacInstaller:
     """``--install`` says where the app goes; ``--uninstall`` (reached only from a built app) runs the uninstall
     flow without asking: it keeps the data folder and the Keychain item unless ``--delete-data`` says otherwise."""
 
-    def __init__(self, updates: Any = None, acquire_instance: Callable[[], bool] | None = None) -> None:
-        self.updates = updates
-        self.acquire_instance = acquire_instance
+    def __init__(self, uninstall: Callable[[bool], Any] | None = None,
+                 acquire_instance: Callable[[], bool] | None = None) -> None:
+        self._uninstall_app = uninstall        # (delete_data) -> UninstallResult
+        self._acquire_instance = acquire_instance
 
     def is_setup_name(self, path: str | Path) -> bool:
         return False
 
     def run_quiet(self, args: Any) -> int:
-        if args is None or not getattr(args, "uninstall", False) or self.updates is None:
+        if args is None or not getattr(args, "uninstall", False) or self._uninstall_app is None:
             log.info("no installer on macOS")
             print(NO_INSTALLER)
             return 1
         return self._uninstall(bool(getattr(args, "delete_data", False)))
 
     def run_window(self, mode: str) -> int:
-        if mode != "uninstall" or self.updates is None:
+        if mode != "uninstall" or self._uninstall_app is None:
             print(NO_INSTALLER)
             return 1
         return self._uninstall(False)
 
     def _uninstall(self, delete_data: bool) -> int:
-        if self.acquire_instance is not None and not self.acquire_instance():
+        assert self._uninstall_app is not None
+        if self._acquire_instance is not None and not self._acquire_instance():
             print(RUNNING)
             return 1
-        result = self.updates.uninstall(None, delete_data=delete_data)
+        result = self._uninstall_app(delete_data)
         print(result.message)
         return 0 if result.ok else 1

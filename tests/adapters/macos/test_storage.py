@@ -77,14 +77,16 @@ def test_no_installer_says_so(capsys: pytest.CaptureFixture[str]) -> None:
 
 
 class _Updates:
+    """The uninstall callable MacInstaller is given."""
+
     def __init__(self, ok: bool = True) -> None:
-        self.calls: list[tuple[object, bool]] = []
+        self.calls: list[bool] = []
         self.ok = ok
 
-    def uninstall(self, keep: object, delete_data: bool = True):  # type: ignore[no-untyped-def]
+    def __call__(self, delete_data: bool):  # type: ignore[no-untyped-def]
         from pixelcat.domain.updates import UninstallResult
 
-        self.calls.append((keep, delete_data))
+        self.calls.append(delete_data)
         return UninstallResult(self.ok, "done")
 
 
@@ -105,7 +107,7 @@ def test_quiet_uninstall_keeps_the_data_unless_told(capsys: pytest.CaptureFixtur
     updates = _Updates()
     inst = storage.MacInstaller(updates, lambda: True)
     assert inst.run_quiet(_args()) == 0 and inst.run_quiet(_args(delete_data=True)) == 0
-    assert updates.calls == [(None, False), (None, True)] and "done" in capsys.readouterr().out
+    assert updates.calls == [False, True] and "done" in capsys.readouterr().out
     assert storage.MacInstaller(_Updates(ok=False)).run_quiet(_args()) == 1
 
 

@@ -244,3 +244,12 @@ def test_a_missing_signing_key_blocks_with_a_reason(w: World) -> None:
     su = selfupdate(w)
     w.signer.keychain.unlink()
     assert "signing key is gone" in (su.blocked_reason() or "")
+
+
+def test_the_real_secret_store_is_wrapped_for_the_self_update(w: World) -> None:
+    from pixelcat.adapters.macos import keychain
+    from pixelcat.adapters.macos.selfupdate import Keys
+
+    su = MacSelfUpdate(keychain.MacSecretStore(), ctx=w.ctx, code=w.code, host=w.fake_host.host)
+    assert isinstance(su._store, Keys) and su._store.key_exists() is False
+    assert selfupdate(w)._store is w.store                              # (a store that already has the methods)

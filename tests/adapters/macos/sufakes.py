@@ -242,6 +242,9 @@ class FakeStore:
     def key_exists(self) -> bool:
         return self.exists
 
+    def set_read_hooks(self, hooks: Any) -> None:
+        self.read_hooks = hooks
+
     def protect(self, data: bytes) -> bytes:
         return b"SEALED:" + data[::-1]
 

@@ -271,56 +271,56 @@ def test_adopting_a_key_re_writes_the_item_and_primes_the_cache(kc: FakeKeychain
     old = keychain.MacSecretStore()
     blob = old.protect(b"save")
     new = keychain.MacSecretStore()
-    new.adopt_key(old.export_key() or b"")
+    keychain.adopt_key(new, keychain.export_key(old) or b"")
     assert len(kc.module.called("SecItemUpdate")) == 1 and not len(kc.module.called("SecItemCopyMatching")) > 1
     assert new.unprotect(blob) == b"save" and len(kc.module.called("SecItemCopyMatching")) == 1   # (old's read only)
 
 
 def test_adopting_adds_the_item_when_there_is_none(kc: FakeKeychain) -> None:
     store = keychain.MacSecretStore()
-    store.adopt_key(bytes(range(32)))
-    assert kc.key() == bytes(range(32)) and store.key_exists()
+    keychain.adopt_key(store, bytes(range(32)))
+    assert kc.key() == bytes(range(32)) and keychain.key_exists(store)
 
 
 def test_adopting_a_wrong_sized_key_or_a_refused_update_raises(kc: FakeKeychain) -> None:
     store = keychain.MacSecretStore()
     with pytest.raises(SecretStoreUnavailable):
-        store.adopt_key(b"short")
+        keychain.adopt_key(store, b"short")
     kc.update_status = -25293
     with pytest.raises(SecretStoreUnavailable):
-        store.adopt_key(bytes(32))
-    assert not store.key_exists()
+        keychain.adopt_key(store, bytes(32))
+    assert not keychain.key_exists(store)
 
 
 def test_export_gives_this_runs_key_and_never_makes_one(kc: FakeKeychain) -> None:
     store = keychain.MacSecretStore()
-    assert store.export_key() is None and not kc.items
+    assert keychain.export_key(store) is None and not kc.items
     store.protect(b"x")
-    assert store.export_key() == kc.key()
+    assert keychain.export_key(store) == kc.key()
     kc.read_status = -128
-    assert keychain.MacSecretStore().export_key() is None
+    assert keychain.export_key(keychain.MacSecretStore()) is None
 
 
 def test_key_exists_only_tells_about_this_run(kc: FakeKeychain) -> None:
     keychain.MacSecretStore().protect(b"x")
     fresh = keychain.MacSecretStore()
-    assert not fresh.key_exists() and not len(kc.module.called("SecItemCopyMatching")) > 1
+    assert not keychain.key_exists(fresh) and not len(kc.module.called("SecItemCopyMatching")) > 1
     fresh.protect(b"y")
-    assert fresh.key_exists()
+    assert keychain.key_exists(fresh)
 
 
 def test_deleting_the_key_item(kc: FakeKeychain) -> None:
     store = keychain.MacSecretStore()
     store.protect(b"x")
-    store.delete_key()
-    assert not kc.items and not store.key_exists()
-    store.delete_key()                                         # nothing there: fine
+    keychain.delete_key(store)
+    assert not kc.items and not keychain.key_exists(store)
+    keychain.delete_key(store)                                         # nothing there: fine
 
 
 def test_the_read_hooks_run_around_the_first_read_only(kc: FakeKeychain) -> None:
     calls: list[str] = []
     store = keychain.MacSecretStore()
-    store.read_hooks = (lambda: calls.append("before"), lambda: calls.append("after"))
+    keychain.set_read_hooks(store, (lambda: calls.append("before"), lambda: calls.append("after")))
     store.protect(b"x")
     store.protect(b"y")
     assert calls == ["before", "after"]
@@ -343,5 +343,5 @@ def test_a_test_keychain_is_used_for_every_call(kc: FakeKeychain, monkeypatch: p
     store.protect(b"x")
     attrs = kc.items[("PixelCat-tests-never", keychain.ACCOUNT)]
     assert attrs["use-keychain"] == "keychain:/x/test.keychain-db" and "search-list" not in attrs
-    store.adopt_key(bytes(32))
-    store.delete_key()
+    keychain.adopt_key(store, bytes(32))
+    keychain.delete_key(store)

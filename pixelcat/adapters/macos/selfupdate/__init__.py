@@ -16,6 +16,7 @@ from typing import Any
 
 from ....domain.updates import InstallResult, Release, StartResult, UninstallResult
 from ....ports.updates import ProgressUI, StartUI
+from .. import keychain
 from . import bundle, codesig, health
 from .firstrun import StartFlow
 from .install import Host, Installer
@@ -28,12 +29,40 @@ log = logging.getLogger(__name__)
 NOT_SUPPORTED = "This build can't update itself."
 
 
+class Keys:
+    """The data-key store as the self-update uses it: ``MacSecretStore`` plus its self-update functions."""
+
+    def __init__(self, store: Any) -> None:
+        self._store = store if hasattr(store, "export_key") else Keys(store)
+
+    def protect(self, data: bytes) -> bytes:
+        return self._store.protect(data)
+
+    def unprotect(self, blob: bytes) -> bytes:
+        return self._store.unprotect(blob)
+
+    def key_exists(self) -> bool:
+        return keychain.key_exists(self._store)
+
+    def export_key(self) -> bytes | None:
+        return keychain.export_key(self._store)
+
+    def adopt_key(self, key: bytes) -> None:
+        keychain.adopt_key(self._store, key)
+
+    def delete_key(self) -> None:
+        keychain.delete_key(self._store)
+
+    def set_read_hooks(self, hooks: Any) -> None:
+        keychain.set_read_hooks(self._store, hooks)
+
+
 class MacSelfUpdate:
     def __init__(self, store: Any, release_lock: Callable[[], None] | None = None,
                  acquire_lock: Callable[[], bool] | None = None, autostart_off: Callable[[], bool] | None = None,
                  marks_file: Callable[[], Path] | None = None, host: Host | None = None,
                  ctx: Context | None = None, code: codesig.CodeSigning | None = None) -> None:
-        self.store = store
+        self._store = store
         self._code = code
         self._release, self._acquire = release_lock, acquire_lock
         self._autostart_off = autostart_off or (lambda: True)
@@ -44,7 +73,7 @@ class MacSelfUpdate:
 
     # ------------------------------------------------------------------ what this copy is
     @property
-    def ctx(self) -> Context:
+    def _context(self) -> Context:
         if self._ctx is None:
             from .... import paths
             from ....updates import buildinfo
@@ -61,22 +90,22 @@ class MacSelfUpdate:
 
     def _parts_(self) -> tuple[Signer, codesig.CodeSigning, Installer, health.Health, StartFlow]:
         if self._parts is None:
-            ctx = self.ctx
+            ctx = self._context
             code = self._code or codesig.CodeSigning()
-            signer = Signer(ctx.layout.signing, common_name(ctx.dev), self.store, code)
+            signer = Signer(ctx.layout.signing, common_name(ctx.dev), self._store, code)
             host = self._host or Host(self._release, self._acquire)
-            installer = Installer(ctx, signer, code, self.store, host)
+            installer = Installer(ctx, signer, code, self._store, host)
             hh = health.Health(ctx.layout.health, ctx.version)
 
             def read_hooks() -> None:
-                self.store.read_hooks = (lambda: None, lambda: hh.write("starting_ui"))
-            flow = StartFlow(ctx, signer, code, installer, hh, self.store, read_hooks)
+                self._store.set_read_hooks((lambda: None, lambda: hh.write("starting_ui")))
+            flow = StartFlow(ctx, signer, code, installer, hh, self._store, read_hooks)
             self._parts = (signer, code, installer, hh, flow)
         return self._parts
 
     # ------------------------------------------------------------------ the port
     def supported(self) -> bool:
-        return self.ctx.bundle is not None and not os.environ.get("PIXELCAT_INSTANCE") and bool(self.ctx.bundle_id)
+        return self._context.bundle is not None and not os.environ.get("PIXELCAT_INSTANCE") and bool(self._context.bundle_id)
 
     def blocked_reason(self) -> str | None:
         if not self.supported():
@@ -84,15 +113,15 @@ class MacSelfUpdate:
         signer, _, _, _, flow = self._parts_()
         if flow.blocked:
             return flow.blocked
-        assert self.ctx.bundle is not None
-        if not bundle.in_install_location(self.ctx.bundle, self.ctx.dev):
+        assert self._context.bundle is not None
+        if not bundle.in_install_location(self._context.bundle, self._context.dev):
             return "Pixel Cat can only update itself when it is in the Applications folder."
         if signer.metadata() is not None and not signer.keychain.exists():
             return "Pixel Cat's signing key is gone, so it can't update itself. Download the new version instead."
         return None
 
     def current_version(self) -> str:
-        return self.ctx.version
+        return self._context.version
 
     def arch(self) -> str:
         return _platform.machine() or "arm64"
@@ -129,13 +158,23 @@ class MacSelfUpdate:
             return InstallResult("failed", reason)
         return self._parts_()[2].run_update(release, dmg, ui)
 
-    def uninstall(self, keep_progress_to: Path | None, delete_data: bool = True) -> UninstallResult:
+    def uninstall(self, keep_progress_to: Path | None) -> UninstallResult:
+        return self._uninstall(keep_progress_to, True)
+
+    def _uninstall(self, keep_progress_to: Path | None, delete_data: bool) -> UninstallResult:
         from .. import storage
 
-        signer = self._parts_()[0] if self.supported() else None
-        if signer is None:
-            ctx = self.ctx
-            signer = Signer(ctx.layout.signing, common_name(ctx.dev), self.store)
+        if self.supported():
+            signer = self._parts_()[0]
+        else:
+            ctx = self._context
+            signer = Signer(ctx.layout.signing, common_name(ctx.dev), self._store)
         marks = self._marks_file or storage.marks_file
-        return Uninstaller(self.ctx, signer, self.store, self._autostart_off, marks).run(keep_progress_to,
-                                                                                         delete_data)
+        return Uninstaller(self._context, signer, self._store, self._autostart_off, marks).run(keep_progress_to,
+                                                                                               delete_data)
+
+
+def uninstall_app(updates: MacSelfUpdate, keep_progress_to: Path | None, delete_data: bool) -> UninstallResult:
+    """The uninstall flow; without ``delete_data`` the data folder, the signing keychain and the Keychain item stay
+    (``--uninstall --quiet``).  (A function: the port's ``uninstall`` has no such argument.)"""
+    return updates._uninstall(keep_progress_to, delete_data)
