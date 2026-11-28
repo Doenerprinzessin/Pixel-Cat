@@ -429,8 +429,8 @@ def scenario(delay: float, rebuild: bool) -> None:
     check(restored is not None and restored == sha(BACKUP_DIR / "data" / "save.dat")
           and restored != hashlib.sha256(b"damaged by the end-to-end test").hexdigest(),
           "save.dat was damaged during the try and the rollback restored the copy made before the update")
-    check(len(backups()) == 0 and not (BACKUP_DIR / "Pixel Cat Dev.app.bak").exists(),
-          "the backup was moved back into place (none left)", str(backups()))
+    check(backups() == ["Pixel Cat Dev.app.bak"] and info_version(BACKUP_DIR / backups()[0]) == "0.0.1",
+          "0.0.2 is back in place and the one backup is 0.0.1 again (backup.prev restored)", str(backups()))
     ok, bad = no_keychain_trouble()
     check(ok, "no Keychain trouble in the log after the rollback", bad)
     time.sleep(max(2 * delay, 8))
