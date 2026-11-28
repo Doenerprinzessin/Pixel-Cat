@@ -108,6 +108,7 @@ def main() -> int:
     if persistence.last_load in ("key_missing", "restorable"):
         saved = persistence.resolve_locked_start(secrets=platform.secrets, marks=platform.save_marks,
                                                  ask=start_ui.ask) or saved
+    log.info("loaded the save: %s", persistence.last_load)
     if buildinfo.test_crash_before_ui():
         log.error("test build: crashing before the UI on purpose")
         logging.shutdown()

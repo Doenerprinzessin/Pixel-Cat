@@ -31,7 +31,7 @@ FIRST_CHECK_MS = 60_000
 CHECK_EVERY_MS = 24 * 60 * 60 * 1000
 NO_PROMPTS = "PIXELCAT_NO_PROMPTS"
 # Dev builds only (the headless end-to-end test): accept the update question without a dialog, and run the first
-# check after this many seconds instead of 60.
+# check after this many seconds instead of 60, and check again that often instead of every 24 h.
 E2E_AUTO_INSTALL = "PIXELCAT_E2E_AUTO_INSTALL"
 CHECK_DELAY = "PIXELCAT_UPDATE_CHECK_DELAY"
 
@@ -40,13 +40,23 @@ def no_prompts() -> bool:
     return os.environ.get(NO_PROMPTS, "") == "1"
 
 
-def first_check_ms() -> int:
+def _dev_check_delay_ms() -> int | None:
     if buildinfo.is_dev():
         try:
             return max(0, int(float(os.environ[CHECK_DELAY]) * 1000))
         except (KeyError, ValueError):
             pass
-    return FIRST_CHECK_MS
+    return None
+
+
+def first_check_ms() -> int:
+    delay = _dev_check_delay_ms()
+    return FIRST_CHECK_MS if delay is None else delay
+
+
+def check_every_ms() -> int:
+    delay = _dev_check_delay_ms()
+    return CHECK_EVERY_MS if delay is None else max(delay, 1000)
 
 
 def auto_install() -> bool:
@@ -273,7 +283,7 @@ class UpdateService(QObject):
 
     # ------------------------------------------------------------------ checking
     def _on_timer(self) -> None:
-        self.timer.start(CHECK_EVERY_MS)
+        self.timer.start(check_every_ms())
         self.check(manual=False)
 
     def check_now(self) -> None:

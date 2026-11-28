@@ -140,6 +140,7 @@ class Server:
                     msg = {"v": PROTOCOL, "key": base64.b64encode(self._key).decode("ascii")}
                     conn.sendall(json.dumps(msg).encode("ascii"))
                     self.served += 1
+                    log.info("the data key was handed to the new version")
                 except Exception:  # noqa: BLE001 - one bad connection never ends the server
                     log.warning("key handoff failed", exc_info=True)
 

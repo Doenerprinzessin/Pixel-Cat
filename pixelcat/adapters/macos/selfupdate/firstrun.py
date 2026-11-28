@@ -118,7 +118,9 @@ class StartFlow:
                      Path(str(pending.get("backup_path") or self.layout.backup))]
             why = handoff.adopt(Path(socket), self.store, self.code, roots)
             handed = why is None
-            if why is not None:
+            if why is None:
+                log.info("the old version handed over the data key")
+            else:
                 log.warning("no key handoff: %s", why)
         if handed or not self.key_may_exist():
             self.health.write("starting_ui")

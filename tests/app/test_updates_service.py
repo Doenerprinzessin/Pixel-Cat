@@ -378,6 +378,8 @@ def test_the_test_hooks_work_in_dev_builds_only(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setenv(app_updates.CHECK_DELAY, "2")
     monkeypatch.setenv(app_updates.E2E_AUTO_INSTALL, "1")
     monkeypatch.setattr(buildinfo, "_cache", {"channel": "release"})
-    assert (app_updates.first_check_ms(), app_updates.auto_install()) == (FIRST_CHECK_MS, False)
+    assert (app_updates.first_check_ms(), app_updates.check_every_ms(), app_updates.auto_install()) == \
+        (FIRST_CHECK_MS, CHECK_EVERY_MS, False)
     monkeypatch.setattr(buildinfo, "_cache", {"channel": "dev"})
-    assert (app_updates.first_check_ms(), app_updates.auto_install()) == (2000, True)
+    assert (app_updates.first_check_ms(), app_updates.check_every_ms(), app_updates.auto_install()) == \
+        (2000, 2000, True)

@@ -158,10 +158,11 @@ class Signer:
         if rc != 0:
             raise SigningError(f"list-keychains -s failed: {out[-200:]}")
 
-    def _restore_search_list(self, saved: list[str]) -> None:
+    def _restore_search_list(self, saved: list[str], expected_change: bool = True) -> None:
         if self.search_list() == saved:
             return
-        log.warning("the keychain search list changed - restoring it")
+        if not expected_change:
+            log.warning("the keychain search list changed - restoring it")
         self._set_search_list(saved)
         if self.search_list() != saved:
             raise SigningError("couldn't restore the keychain search list")
@@ -188,7 +189,7 @@ class Signer:
         cleaned = [p for p in saved if os.path.realpath(p) != target]
         if cleaned == saved or not cleaned:
             return False
-        self._restore_search_list(cleaned)
+        self._restore_search_list(cleaned, expected_change=False)
         return True
 
     # ------------------------------------------------------------------ the identity
