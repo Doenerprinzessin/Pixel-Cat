@@ -91,6 +91,104 @@ def test_a_second_cat_only_says_so(app_main) -> None:  # type: ignore[no-untyped
     assert app_main.calls[-1][0] == "message" and "already running" in app_main.calls[-1][1]
 
 
+# ---- the start of the real app: the platform's self-update steps around it (the app itself is a fake) -------------
+@pytest.fixture
+def started_app(monkeypatch: pytest.MonkeyPatch, qapp, isolated_dirs):  # type: ignore[no-untyped-def]
+    """main.main() up to the event loop: no real windows; ``events`` lists what happened, in order."""
+    import main
+    from PySide6.QtWidgets import QApplication
+
+    from fakes.updates import FakeSelfUpdate
+    from pixelcat.app import updates as app_updates
+
+    events: list = []
+    updates = FakeSelfUpdate()
+    platform = FakePlatform(updates=updates)
+    platform.system.returns("acquire_single_instance", True)
+    updates.start_ui = None
+    original = updates.prepare_start
+
+    def prepare(ui):  # type: ignore[no-untyped-def]
+        events.append("prepare_start")
+        updates.start_ui = ui
+        return original(ui)
+    updates.prepare_start = prepare                     # type: ignore[method-assign]
+    updates.started = lambda: events.append("started")  # type: ignore[method-assign]
+
+    class FakeApp:
+        def __init__(self, qapp_, cfg, saved, **kw) -> None:  # type: ignore[no-untyped-def]
+            events.append("app made")
+            self.saved = saved
+            events.append(("saved", saved))
+
+        def start(self, warm_model: bool = False) -> None:
+            events.append("app start")
+
+    proxy = types.SimpleNamespace(setApplicationName=lambda n: None, setQuitOnLastWindowClosed=lambda b: None,
+                                  screens=lambda: [], exec=lambda: 0)
+    monkeypatch.setattr(logsetup, "setup_logging", lambda debug=False: None)
+    state = types.SimpleNamespace(run=main.main, events=events, updates=updates, platform=platform)
+    monkeypatch.setattr(bootstrap, "build_platform", lambda *a, **k: state.platform)
+    monkeypatch.setattr(bootstrap, "build_providers", lambda: {})
+    real_app = QApplication
+
+    class FakeQApplication:                              # (pytest-qt still asks the class for its instance)
+        instance = staticmethod(real_app.instance)
+
+        def __new__(cls, argv):  # type: ignore[no-untyped-def]
+            return proxy
+    monkeypatch.setattr("PySide6.QtWidgets.QApplication", FakeQApplication)
+    monkeypatch.setattr("pixelcat.app.PixelCatApp", FakeApp)
+    monkeypatch.setattr(app_updates.QtDialogs, "info", lambda self, text: events.append(("info", text)))
+    monkeypatch.setattr(app_updates.QtDialogs, "ask", lambda self, text, choices: events.append(("ask", choices)) or choices[-1])
+    monkeypatch.setattr(sys, "argv", ["main.py"])
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    return state
+
+
+def test_the_platform_sets_up_before_the_save_is_read_and_is_told_when_the_ui_is_up(started_app) -> None:  # type: ignore[no-untyped-def]
+    from pixelcat.domain.updates import StartResult
+
+    started_app.updates.start_result = StartResult("continue", "Pixel Cat was updated to 2.0.")
+    assert started_app.run() == 0
+    kinds = [e if isinstance(e, str) else e[0] for e in started_app.events]
+    assert kinds == ["prepare_start", "app made", "saved", "app start", "started", "info"]
+    assert started_app.events[-1] == ("info", "Pixel Cat was updated to 2.0.")
+
+
+def test_a_platform_that_says_exit_ends_the_start_before_anything_is_loaded(started_app, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from pixelcat import persistence
+    from pixelcat.domain.updates import StartResult
+
+    started_app.updates.start_result = StartResult("exit")
+    monkeypatch.setattr(persistence, "load_state", lambda *a, **k: pytest.fail("the save was read"))
+    assert started_app.run() == 0
+    assert started_app.events == ["prepare_start"]
+
+
+def test_a_platform_without_self_update_starts_as_always(started_app) -> None:  # type: ignore[no-untyped-def]
+    import dataclasses
+
+    from pixelcat.ports import NO_UPDATES
+
+    started_app.platform = dataclasses.replace(started_app.platform, updates=NO_UPDATES)
+    assert started_app.run() == 0
+    assert [e if isinstance(e, str) else e[0] for e in started_app.events] == ["app made", "saved", "app start"]
+
+
+def test_a_save_with_no_key_is_offered_a_fresh_start_before_the_app_is_made(started_app) -> None:  # type: ignore[no-untyped-def]
+    from pixelcat import paths, persistence
+    from pixelcat.domain.secrets import KeyMissing
+
+    (paths.data_dir() / "save.dat").write_bytes(b"PXCAT1W\n" + b"x" * 40)
+    started_app.platform.secrets.answers("unprotect", lambda blob: (_ for _ in ()).throw(KeyMissing("no key")))
+    assert started_app.run() == 0
+    assert ("ask", ["Not now", "Start fresh"]) in started_app.events
+    assert not (paths.data_dir() / "save.dat").exists()                     # moved aside: "Start fresh" was chosen
+    assert any(p.name.startswith("unreadable-") for p in paths.data_dir().iterdir())
+    assert persistence.last_load == "unreadable"
+
+
 # ---- what main loads before Qt (a fresh interpreter, the real Windows adapter; the test shim off Windows) ----------
 
 # main sets the DPI awareness, runs the quiet installer and lets a second copy exit before Qt or the heavy

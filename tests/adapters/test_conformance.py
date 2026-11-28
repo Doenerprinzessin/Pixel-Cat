@@ -14,6 +14,7 @@ from pixelcat.adapters.llm import anthropic_client, copilot_client, ollama_clien
 from pixelcat.adapters.macos import escwatch as mac_escwatch
 from pixelcat.adapters.macos import notifications as mac_notifications
 from pixelcat.adapters.macos import platform as macos
+from pixelcat.adapters.macos.selfupdate import MacSelfUpdate
 from pixelcat.adapters.windows import escwatch, notifications
 from pixelcat.adapters.windows import platform as windows
 from pixelcat.llm import qt_chat
@@ -36,6 +37,7 @@ IMPLEMENTATIONS = {
     ports.AutostartPort: (windows.WindowsAutostart, null.NullAutostart, macos.MacAutostart),
     ports.SaveMarks: (windows.WindowsSaveMarks, null.NullSaveMarks, macos.MacSaveMarks),
     ports.InstallerPort: (windows.WindowsInstaller, null.NullInstaller, macos.MacInstaller),
+    ports.SelfUpdatePort: (ports.NoUpdates, ports.NoUpdates, MacSelfUpdate),      # (Windows and the null adapter: none)
 }
 CHAT_IMPLEMENTATIONS = {
     ports.ModelProvider: (llm.AnthropicProvider, llm.OpenAIProvider, llm.CopilotProvider, llm.OllamaProvider),
@@ -92,7 +94,11 @@ def test_build_fills_each_port_with_its_implementation(build, index):  # type: i
     hints = {f.name: f.type for f in fields(ports.Platform)}
     for name, hint in hints.items():
         if name not in ("name", "profile"):        # (the profile is data, not a port)
-            assert type(getattr(platform, name)) is IMPLEMENTATIONS[getattr(ports, hint)][index], name
+            expected = IMPLEMENTATIONS[getattr(ports, hint)][index]
+            if name == "updates" and index == 2:
+                assert isinstance(platform.updates, (expected, ports.NoUpdates))   # (a Mac source run has none)
+            else:
+                assert type(getattr(platform, name)) is expected, name
 
 
 def test_build_providers_makes_one_of_each_with_its_description():

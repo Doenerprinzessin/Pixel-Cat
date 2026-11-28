@@ -53,6 +53,19 @@ class ProgressIO:
     def _documents(self) -> Path:
         return self.folders.known_folder("documents") or Path.home() / "Documents"
 
+    def choose_export_path(self, name: str = "Pixel Cat progress") -> Path | None:
+        """A native save dialog for a progress file (None: cancelled); used by the uninstall's "Keep my progress"."""
+        name = self._ask_file(True, "Save your Pixel Cat progress",
+                              str(self._documents() / f"{name}{persistence.EXPORT_EXT}"))
+        if not name:
+            return None
+        path = Path(name)
+        return path if path.suffix.lower() == persistence.EXPORT_EXT else path.with_name(path.name + persistence.EXPORT_EXT)
+
+    def export_to(self, path: Path) -> None:
+        """Write the progress to ``path`` (OSError if it can't)."""
+        persistence.export_progress(self.saved, path)
+
     def export_progress(self) -> None:
         """Menu -> Settings -> Your progress -> Export: a signed file that loads on any PC."""
         self.menu.close()

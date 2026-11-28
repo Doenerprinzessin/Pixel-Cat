@@ -50,7 +50,8 @@ class Menus(QObject):
                  minigames: Minigames, provider_settings: ProviderSettings, model_choice: ModelChoice,
                  autostart: AutostartPort, *, parent: QObject | None = None, save: Callable[[], None],
                  chat: Callable[[], ChatWindow | None], quiet: Callable[[], bool],
-                 renamed: Callable[[], None], start_with: str = WINDOWS.start_with) -> None:
+                 renamed: Callable[[], None], start_with: str = WINDOWS.start_with,
+                 extra_settings: Callable[[], list[MenuItem]] = lambda: []) -> None:
         super().__init__(parent)
         self.saved = saved
         self.cfg = cfg
@@ -71,6 +72,7 @@ class Menus(QObject):
         self._quiet = quiet
         self._renamed = renamed
         self.start_with = start_with      # the autostart item: "Start with Windows" (the platform's words)
+        self._extra_settings = extra_settings   # more Settings items (self-update: macOS bundle only)
 
     def open_menu(self) -> None:
         if self.world_state.hidden_fullscreen:
@@ -117,6 +119,7 @@ class Menus(QObject):
             MenuItem("automode", "Chat auto mode", checked=self.saved.auto_mode),
             MenuItem("preload_ai", "Load AI at start", checked=self.cfg.preload_on_start),
             MenuItem("explore", "Sit inside windows", checked=self.cfg.explore_windows)]
+        settings.extend(self._extra_settings())
         return [
             MenuItem("pause", "Resume" if b.paused else "Pause", "play" if b.paused else "pause"),
             MenuItem("chat", "Chat", "chat"),

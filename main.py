@@ -86,18 +86,34 @@ def main() -> int:
             print(f"wrote {out} ({len(poses)} poses)")
         return 0
 
+    from pixelcat import persistence
     from pixelcat.app import PixelCatApp
+    from pixelcat.app.updates import QtDialogs
     from pixelcat.persistence import load_state
     from pixelcat.settings import load_config
 
+    # A platform with self-update (the macOS bundle) sets itself up before any secret is read; others do nothing.
+    start_ui = QtDialogs("Setting up Pixel Cat...")
+    start = platform.updates.prepare_start(start_ui)
+    start_ui.done()
+    if start.action == "exit":
+        log.info("the platform asked to exit at start")
+        return 0
+
     cfg = load_config()
     saved = load_state(secrets=platform.secrets, marks=platform.save_marks)
+    if persistence.last_load in ("key_missing", "restorable"):
+        saved = persistence.resolve_locked_start(secrets=platform.secrets, marks=platform.save_marks,
+                                                 ask=start_ui.ask) or saved
     log.info("starting Pixel Cat (model=%s)", cfg.model)
     for scr in qapp.screens():
         log.info("qt screen %s geometry=%s dpr=%.2f", scr.name(), scr.geometry().getRect(), scr.devicePixelRatio())
     pet = PixelCatApp(qapp, cfg, saved, selftest=args.selftest, platform=platform,
                       providers=bootstrap.build_providers())
     pet.start(warm_model=True)
+    platform.updates.started()
+    if start.message:
+        start_ui.info(start.message)
     code = qapp.exec()
     log.info("bye (exit code %s)", code)
     logging.shutdown()

@@ -58,6 +58,7 @@ QT_ALLOWED = {
     "app/progress_io.py": "the export/import file dialogs (QFileDialog), and the popups",
     "app/minigames.py": "the minigames' pictures (QPixmap from the Qt host's art) in their popups",
     "app/provider_settings.py": "the provider menus and key/amount dialogs, a QTimer to start a sign-in over, the clipboard (GitHub code)",
+    "app/updates.py": "self-update: the question, progress and uninstall dialogs (QMessageBox), a QTimer, the GUI-thread bridge",
     "app/world.py": "the game loop's QObject (slots for the timers and the cat's mouse signals), the ui theme's unit",
     "app/menus.py": "the cat's menu (QObject: the overlay's menu signal), its colour swatches and pictures, a QTimer",
     "app/models_menu.py": "the chat's model menu and button (QObject: the menu's and the button's signals)",

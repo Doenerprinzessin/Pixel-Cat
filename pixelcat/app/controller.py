@@ -51,6 +51,7 @@ from .minigames import Minigames
 from .models_menu import ModelChoice
 from .progress_io import ProgressIO
 from .provider_settings import ProviderSettings
+from .updates import QtDialogs, UpdateService
 from .session import AgentSession
 from .state import ChatState, GameState, WorldState
 from .world import World
@@ -126,6 +127,11 @@ class PixelCatApp(QObject):
                                       show_progress=lambda: self._show_progress(),
                                       menu_items=lambda: self.menus.menu_items(),
                                       other_account=platform.profile.other_account)
+        self.updates = UpdateService(   # self-update and uninstall (only where the platform's port supports them)
+            platform.updates, QtDialogs("Updating Pixel Cat"), flush_save=lambda: self.save(), quit_app=lambda: self.quit(),
+            choose_export_path=lambda: self.progress_io.choose_export_path(),
+            export_to=lambda path: self.progress_io.export_to(path),
+            config_feed_url=lambda: self.cfg.update_feed_url, parent=self)
         self.provider_settings = ProviderSettings(   # the providers' menus, key and limit dialogs, sign-ins
             self.accounts, providers, saved, cfg, self.popups, self.menu, self.overlay, self.chat_state,
             parent=self,
@@ -196,7 +202,8 @@ class PixelCatApp(QObject):
             saved, cfg, self.brain, self.overlay, self.sprites, self.menu, self.tray, self.hud, self.world_state,
             self.world, self.minigames, self.provider_settings, self.model_choice, self.platform.autostart,
             parent=self, save=lambda: self.save(), chat=lambda: self.chat_ui.chat, quiet=lambda: self.quiet,
-            renamed=lambda: setattr(self.session, "copilot_stale", True), start_with=platform.profile.start_with)
+            renamed=lambda: setattr(self.session, "copilot_stale", True), start_with=platform.profile.start_with,
+            extra_settings=lambda: self.updates.menu_items())
         self.chat_ui = ChatUI(   # the chat window and the saved chats (%APPDATA%\PixelCat\chats)
             self.chat_state, ChatStore(secrets=platform.secrets), saved, self.sprites, self.brain, self.overlay,
             self.world_state, self.world, self.watches, self.model_choice, self.model_status, self.platform.display,
@@ -289,6 +296,8 @@ class PixelCatApp(QObject):
                 log.info("not loading %s at start: it's too big for this PC (it would make it lag)", self.cfg.model)
             else:
                 QTimer.singleShot(3000, self.model_status.ensure)   # after the cat is on screen
+        if not self.selftest:
+            self.updates.start()
         log.info("Pixel Cat started (pid %s)", self.own_pid)
 
     def save(self) -> None:
@@ -306,6 +315,7 @@ class PixelCatApp(QObject):
 
     def quit(self) -> None:
         log.info("quitting")
+        self.updates.shutdown()
         self._quitting = True
         self.session.quitting = True
         try:
@@ -459,8 +469,15 @@ class PixelCatApp(QObject):
                 self.progress_io.export_progress()
             elif key == "import":
                 self.progress_io.import_progress()
+            elif key == "check_updates":
+                self.menu.close()
+                self.updates.check_now()
+            elif key == "uninstall":
+                self.menu.close()
+                self.updates.uninstall()
             elif key == "quit":
-                self.quit()
+                if not self.updates.defer_quit():       # (not while an update is being installed)
+                    self.quit()
             self.world.sync_tray()
             if self.menu.isVisible():
                 self.menu.refresh(self.menus.menu_items())   # a toggled setting shows its new state

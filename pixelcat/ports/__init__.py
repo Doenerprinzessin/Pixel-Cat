@@ -14,7 +14,7 @@ from .desktop import (AccessibilityPort, AppsPort, CapturePort, ClipboardBackup,
 from .llm import (BrowserSignIn, ChatEvents, ChatJob, ChatRequest, CliSignIn, Conversation, DeviceSignIn,
                   ModelProvider, ProviderInfo)
 from .storage import AutostartPort, InstallerPort, KnownFolders, SaveMarks, SecretStore
-from .updates import NO_UPDATES, NoUpdates, ProgressUI, SelfUpdatePort, StartUI
+from .updates import NO_UPDATES, NoUpdates, SelfUpdatePort
 
 
 @dataclass(frozen=True)
@@ -45,6 +45,6 @@ __all__ = [
     "AccessibilityPort", "AppsPort", "AutostartPort", "BrowserSignIn", "CapturePort", "ChatEvents", "ChatJob",
     "ChatRequest", "CliSignIn", "ClipboardBackup", "ClipboardPort", "Conversation", "DeviceSignIn", "DisplayPort",
     "EscapeWatcher", "InputPort", "InstallerPort", "Keys", "KnownFolders", "ModelProvider", "NO_UPDATES", "NoUpdates",
-    "NotificationFeed", "NotificationPort", "Platform", "ProcessPort", "ProgressUI", "ProviderInfo", "Rect",
-    "SaveMarks", "SecretStore", "SelfUpdatePort", "StartUI", "SystemPort", "WindowPort",
+    "NotificationFeed", "NotificationPort", "Platform", "ProcessPort", "ProviderInfo", "Rect",
+    "SaveMarks", "SecretStore", "SelfUpdatePort", "SystemPort", "WindowPort",
 ]
