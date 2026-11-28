@@ -91,6 +91,7 @@ def main() -> int:
     from pixelcat.app.updates import QtDialogs
     from pixelcat.persistence import load_state
     from pixelcat.settings import load_config
+    from pixelcat.updates import buildinfo
 
     # A platform with self-update (the macOS bundle) sets itself up before any secret is read; others do nothing.
     start_ui = QtDialogs("Setting up Pixel Cat...")
@@ -98,6 +99,8 @@ def main() -> int:
     start_ui.done()
     if start.action == "exit":
         log.info("the platform asked to exit at start")
+        if start.message:
+            start_ui.info(start.message)
         return 0
 
     cfg = load_config()
@@ -105,6 +108,10 @@ def main() -> int:
     if persistence.last_load in ("key_missing", "restorable"):
         saved = persistence.resolve_locked_start(secrets=platform.secrets, marks=platform.save_marks,
                                                  ask=start_ui.ask) or saved
+    if buildinfo.test_crash_before_ui():
+        log.error("test build: crashing before the UI on purpose")
+        logging.shutdown()
+        return 3
     log.info("starting Pixel Cat (model=%s)", cfg.model)
     for scr in qapp.screens():
         log.info("qt screen %s geometry=%s dpr=%.2f", scr.name(), scr.geometry().getRect(), scr.devicePixelRatio())

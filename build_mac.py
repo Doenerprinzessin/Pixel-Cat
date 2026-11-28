@@ -2,6 +2,7 @@
 
 Usage:  python build_mac.py --release                 # Pixel Cat.app,     io.github.worstdevww.pixelcat
         python build_mac.py --dev [--feed-url URL]    # Pixel Cat Dev.app, io.github.worstdevww.pixelcat.dev
+        add  --test-crash-before-ui  (dev only) for a build that quits right after loading its data (rollback test)
         add  --version X.Y.Z  to override pixelcat.__version__ (test builds, e.g. update tests)
 Output: dist/Pixel Cat.app                    (dev: dist/Pixel Cat Dev.app)
         dist/PixelCat-<version>-arm64.dmg     (dev: dist/PixelCat-Dev-<version>-arm64.dmg)
@@ -120,6 +121,8 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--dev", action="store_true", help="a local test build (own bundle id, data and Keychain item)")
     ap.add_argument("--version", help="override pixelcat.__version__ (test builds)")
     ap.add_argument("--feed-url", help="dev only: update feed URL stored in build_info.json")
+    ap.add_argument("--test-crash-before-ui", action="store_true",
+                    help="dev only: the app quits (exit 3) after loading its data, before its UI (rollback test)")
     ap.add_argument("--no-lsregister-cleanup", action="store_true",
                     help="keep the built app registered with LaunchServices")
     ap.add_argument("--no-dmg-check", action="store_true", help="skip mounting the finished dmg to check it")
@@ -129,6 +132,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.feed_url and not args.dev:
         print("--feed-url is for --dev builds only (a release build uses the built-in feed)", file=sys.stderr)
+        return 2
+
+    if args.test_crash_before_ui and not args.dev:
+        print("--test-crash-before-ui is for --dev builds only", file=sys.stderr)
         return 2
 
     sys.path.insert(0, str(ROOT))
@@ -149,6 +156,8 @@ def main(argv: list[str] | None = None) -> int:
     build_info = {"channel": channel, "bundle_id": ch["bundle_id"], "version": version}
     if args.feed_url:
         build_info["feed_url"] = args.feed_url
+    if args.test_crash_before_ui:
+        build_info["test_crash_before_ui"] = True
     info_file = work / "build_info.json"
     info_file.write_text(json.dumps(build_info, indent=2, sort_keys=True) + "\n")
     icon = make_icns(work / "pixelcat.icns")

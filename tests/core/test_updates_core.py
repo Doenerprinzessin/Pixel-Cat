@@ -92,6 +92,14 @@ def test_build_info_is_read_from_the_bundle(tmp_path: Path, monkeypatch: pytest.
         ("dev", " Dev", "x.dev", "https://f.example/feed.json")
 
 
+@pytest.mark.parametrize(("info", "crashes"), [({"channel": "dev", "test_crash_before_ui": True}, True),
+                                               ({"channel": "dev"}, False),
+                                               ({"channel": "release", "test_crash_before_ui": True}, False)])
+def test_the_crash_test_hook_is_for_the_dev_channel_only(monkeypatch: pytest.MonkeyPatch, info: dict, crashes: bool) -> None:
+    monkeypatch.setattr(buildinfo, "_cache", info)
+    assert buildinfo.test_crash_before_ui() is crashes
+
+
 @pytest.mark.parametrize("content", ["", "{", "[]", json.dumps({"channel": "beta"})])
 def test_broken_build_info_means_a_plain_build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, content: str) -> None:
     (tmp_path / "build_info.json").write_text(content)

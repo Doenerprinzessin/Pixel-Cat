@@ -18,7 +18,7 @@ import shutil
 import signal
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol
@@ -41,6 +41,19 @@ MANIFEST = "manifest.json"
 # so its files are the ones back in place) and the instance lock is ours again.  Set True if the core quits after
 # a "rolled_back" result: then the restored app is relaunched (``open -n``) with the lock released.
 RELAUNCH_AFTER_ROLLBACK = False
+# The dev channel passes these (if set) to the instance it starts with ``open -n``, which LaunchServices would
+# otherwise start without them: that is what lets the headless end-to-end test drive a whole update.  A release
+# build never forwards anything.
+DEV_FORWARDED_ENV = ("PIXELCAT_TEST_KEYCHAIN", "PIXELCAT_DEV_INSTALL_DIR", "PIXELCAT_UPDATE_FEED",
+                     "PIXELCAT_NO_PROMPTS", "PIXELCAT_E2E_AUTO_INSTALL", "PIXELCAT_UPDATE_CHECK_DELAY", "QT_QPA_PLATFORM")
+
+
+def forwarded_env(dev: bool, environ: Mapping[str, str] | None = None) -> list[str]:
+    """``open --env`` arguments for the instance this one starts: only on the dev channel, only what is set."""
+    if not dev:
+        return []
+    environ = os.environ if environ is None else environ
+    return [arg for name in DEV_FORWARDED_ENV if name in environ for arg in ("--env", f"{name}={environ[name]}")]
 
 
 class FailedVersions(Protocol):
@@ -55,7 +68,8 @@ class Host:
     """The outside world of an install: programs, processes, the single-instance lock, the clock."""
 
     def __init__(self, release_lock: Callable[[], None] | None = None,
-                 acquire_lock: Callable[[], bool] | None = None) -> None:
+                 acquire_lock: Callable[[], bool] | None = None, dev: bool = False) -> None:
+        self.dev = dev
         self.release_lock = release_lock or (lambda: None)
         self.acquire_lock = acquire_lock or (lambda: True)
         self.sleep: Callable[[float], None] = time.sleep
@@ -65,7 +79,7 @@ class Host:
     def open_app(self, app: Path) -> None:
         """Start a new instance through LaunchServices (so it is its own permission holder)."""
         try:
-            res = _objc.run([OPEN, "-n", str(app)], timeout=60)
+            res = _objc.run([OPEN, "-n", *forwarded_env(self.dev), str(app)], timeout=60)
         except OSError as exc:
             raise bundle.BundleError(f"couldn't start {app.name}: {exc}") from exc
         if res.returncode != 0:

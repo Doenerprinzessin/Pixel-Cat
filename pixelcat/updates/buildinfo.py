@@ -1,6 +1,7 @@
 """What kind of build this is: ``build_info.json`` next to the code inside a bundle (written by build_mac.py).
 
-``{"channel": "release" | "dev", "bundle_id": "...", "feed_url": "..."}``.  A source run (or a build without the
+``{"channel": "release" | "dev", "bundle_id": "...", "feed_url": "...", "test_crash_before_ui": true}`` (the last
+two are optional; the last is honoured on the dev channel only).  A source run (or a build without the
 file) has channel None and behaves as it always did.  The dev channel keeps its data apart: ``PixelCat Dev``.
 """
 from __future__ import annotations
@@ -62,3 +63,8 @@ def bundle_id() -> str | None:
 def feed_url() -> str | None:
     value = info().get("feed_url")
     return value if isinstance(value, str) and value else None
+
+
+def test_crash_before_ui() -> bool:
+    """Dev builds only (the rollback test): the app quits with code 3 after loading its data, before the UI."""
+    return is_dev() and info().get("test_crash_before_ui") is True

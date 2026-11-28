@@ -30,10 +30,27 @@ log = logging.getLogger("pixelcat.app")
 FIRST_CHECK_MS = 60_000
 CHECK_EVERY_MS = 24 * 60 * 60 * 1000
 NO_PROMPTS = "PIXELCAT_NO_PROMPTS"
+# Dev builds only (the headless end-to-end test): accept the update question without a dialog, and run the first
+# check after this many seconds instead of 60.
+E2E_AUTO_INSTALL = "PIXELCAT_E2E_AUTO_INSTALL"
+CHECK_DELAY = "PIXELCAT_UPDATE_CHECK_DELAY"
 
 
 def no_prompts() -> bool:
     return os.environ.get(NO_PROMPTS, "") == "1"
+
+
+def first_check_ms() -> int:
+    if buildinfo.is_dev():
+        try:
+            return max(0, int(float(os.environ[CHECK_DELAY]) * 1000))
+        except (KeyError, ValueError):
+            pass
+    return FIRST_CHECK_MS
+
+
+def auto_install() -> bool:
+    return buildinfo.is_dev() and os.environ.get(E2E_AUTO_INSTALL, "") == "1"
 
 
 def on_gui_thread() -> bool:
@@ -126,6 +143,9 @@ class QtDialogs:
                 "Pixel Cat restarts; your cat and progress stay.")
         if warning:
             text = f"{warning}\n\n{text}"
+        if auto_install():
+            log.info("update asks: %s (the test build says yes)", text)
+            return True
         if no_prompts():
             return False
         box = QMessageBox(QMessageBox.Icon.Question, "Pixel Cat update", text)
@@ -235,7 +255,7 @@ class UpdateService(QObject):
             feed.clean_downloads()
         except OSError:
             log.debug("couldn't clean old downloads", exc_info=True)
-        self.timer.start(FIRST_CHECK_MS)
+        self.timer.start(first_check_ms())
 
     def shutdown(self) -> None:
         """The app is quitting: no step of an update starts any more."""

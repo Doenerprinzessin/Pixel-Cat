@@ -12,6 +12,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from ...updates import buildinfo
+
 log = logging.getLogger(__name__)
 
 # the domain's KNOWN_FOLDERS -> their folders in the home folder (macOS doesn't redirect them)
@@ -28,9 +30,9 @@ class MacKnownFolders:
 
 
 def marks_file() -> Path:
-    """``~/Library/Application Support/PixelCat-marks<instance>.json``: outside the data folder, so deleting
-    that folder keeps the marks (like the HKCU values on Windows)."""
-    name = f"PixelCat-marks{os.environ.get('PIXELCAT_INSTANCE', '')}.json"
+    """``~/Library/Application Support/PixelCat-marks<instance>.json`` (a dev build: ``PixelCat Dev-marks...``):
+    outside the data folder, so deleting that folder keeps the marks (like the HKCU values on Windows)."""
+    name = f"PixelCat{buildinfo.app_suffix()}-marks{os.environ.get('PIXELCAT_INSTANCE', '')}.json"
     return Path.home() / "Library" / "Application Support" / name   # (HOME even with APPDATA set: on purpose)
 
 

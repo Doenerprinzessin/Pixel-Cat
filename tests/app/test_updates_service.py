@@ -369,3 +369,15 @@ def test_the_settings_menu_gains_the_items_only_when_supported(qapp, monkeypatch
     assert settings(service.menu_items) == plain                       # unsupported: exactly as before
     port._supported = True
     assert settings(service.menu_items) == plain + ["check_updates", "uninstall"]
+
+
+def test_the_test_hooks_work_in_dev_builds_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pixelcat.app import updates as app_updates
+    from pixelcat.updates import buildinfo
+
+    monkeypatch.setenv(app_updates.CHECK_DELAY, "2")
+    monkeypatch.setenv(app_updates.E2E_AUTO_INSTALL, "1")
+    monkeypatch.setattr(buildinfo, "_cache", {"channel": "release"})
+    assert (app_updates.first_check_ms(), app_updates.auto_install()) == (FIRST_CHECK_MS, False)
+    monkeypatch.setattr(buildinfo, "_cache", {"channel": "dev"})
+    assert (app_updates.first_check_ms(), app_updates.auto_install()) == (2000, True)

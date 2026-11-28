@@ -93,7 +93,7 @@ class MacSelfUpdate:
             ctx = self._context
             code = self._code or codesig.CodeSigning()
             signer = Signer(ctx.layout.signing, common_name(ctx.dev), self._store, code)
-            host = self._host or Host(self._release, self._acquire)
+            host = self._host or Host(self._release, self._acquire, ctx.dev)
             installer = Installer(ctx, signer, code, self._store, host)
             hh = health.Health(ctx.layout.health, ctx.version)
 

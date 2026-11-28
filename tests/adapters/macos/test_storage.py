@@ -8,11 +8,17 @@ import pytest
 
 from pixelcat import persistence
 from pixelcat.adapters.macos import storage
+from pixelcat.updates import buildinfo
 
 
 def test_everything_stays_in_the_test_home(isolated_dirs: Path) -> None:
     assert storage.marks_file() == isolated_dirs / "home/Library/Application Support/PixelCat-marks.json"
     assert storage.MacKnownFolders().known_folder("videos") == isolated_dirs / "home/Movies"
+
+
+def test_a_dev_build_has_its_own_marks_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(buildinfo, "_cache", {"channel": "dev"})
+    assert storage.marks_file().name == "PixelCat Dev-marks.json"
 
 
 def test_marks_survive_a_new_run(isolated_dirs: Path) -> None:

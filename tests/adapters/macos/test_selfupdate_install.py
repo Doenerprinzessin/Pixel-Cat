@@ -414,3 +414,27 @@ def test_move_falls_back_to_ditto_across_volumes(w: World, monkeypatch: pytest.M
     monkeypatch.setattr(os, "rename", exdev)
     bundle.move(src, dst)
     assert marker(dst) == "1" and not src.exists() and "ditto" in w.tools.events
+
+
+# ---------------------------------------------------------------- the dev channel's environment for the new instance
+ENV = {"PIXELCAT_TEST_KEYCHAIN": "/k.keychain-db", "PIXELCAT_NO_PROMPTS": "1", "QT_QPA_PLATFORM": "offscreen",
+       "PIXELCAT_UPDATE_FEED": "http://127.0.0.1:1/feed.json", "HOME": "/h", "SECRET": "x"}
+
+
+def test_only_the_dev_channel_forwards_its_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert install.forwarded_env(False, ENV) == []
+    dev = install.forwarded_env(True, ENV)
+    assert dev[::2] == ["--env"] * 4 and sorted(dev[1::2]) == sorted(
+        f"{k}={ENV[k]}" for k in ("PIXELCAT_TEST_KEYCHAIN", "PIXELCAT_NO_PROMPTS", "QT_QPA_PLATFORM",
+                                  "PIXELCAT_UPDATE_FEED"))   # nothing else (HOME, SECRET ...)
+    assert install.forwarded_env(True, {}) == []
+
+    calls: list[list[str]] = []
+    monkeypatch.setattr(_objc, "run", lambda argv, timeout, **kw: calls.append(argv) or
+                        __import__("subprocess").CompletedProcess(argv, 0, "", ""))
+    for key, value in ENV.items():
+        monkeypatch.setenv(key, value)
+    install.Host(dev=True).open_app(Path("/x/Pixel Cat.app"))
+    install.Host(dev=False).open_app(Path("/x/Pixel Cat.app"))
+    assert calls[0][:2] == [install.OPEN, "-n"] and "--env" in calls[0] and calls[0][-1] == "/x/Pixel Cat.app"
+    assert calls[1] == [install.OPEN, "-n", "/x/Pixel Cat.app"]
