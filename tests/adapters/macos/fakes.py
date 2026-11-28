@@ -56,14 +56,19 @@ class FakeRun:
 
     def __init__(self) -> None:
         self.calls: list[list[str]] = []
+        self.inputs: list[str | None] = []      # stdin of each call (parallel to calls)
+        self.envs: list[dict[str, str] | None] = []
         self._answers: list[tuple[tuple[str, ...], Any]] = []
 
     def answer(self, prefix: list[str], stdout: str = "", returncode: int = 0, stderr: str = "",
                raises: BaseException | None = None) -> None:
         self._answers.append((tuple(prefix), raises or (returncode, stdout, stderr)))
 
-    def __call__(self, argv: list[str], timeout: float, input: str | None = None) -> subprocess.CompletedProcess[str]:
+    def __call__(self, argv: list[str], timeout: float, input: str | None = None,
+                 env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         self.calls.append(list(argv))
+        self.inputs.append(input)
+        self.envs.append(env)
         best = max((a for a in self._answers if tuple(argv[:len(a[0])]) == a[0]), key=lambda a: len(a[0]),
                    default=None)
         if best is None:

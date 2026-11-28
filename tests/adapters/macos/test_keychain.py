@@ -27,7 +27,10 @@ class FakeKeychain:
             kSecClass="class", kSecClassGenericPassword="genp", kSecAttrService="service",
             kSecAttrAccount="account", kSecAttrLabel="label", kSecValueData="data", kSecReturnData="return-data",
             kSecMatchLimit="limit", kSecMatchLimitOne="one",
-            SecItemCopyMatching=self.copy_matching, SecItemAdd=self.add)
+            SecItemCopyMatching=self.copy_matching, SecItemAdd=self.add, SecItemUpdate=self.update,
+            SecItemDelete=self.delete, kSecMatchSearchList="search-list", kSecUseKeychain="use-keychain",
+            SecKeychainOpen=lambda path, out: (0, f"keychain:{path.decode()}"))
+        self.update_status: int | None = None
 
     def copy_matching(self, query: dict[str, Any], result: None) -> tuple[int, Any]:
         assert query["class"] == "genp" and query["return-data"] is True and query["limit"] == "one"
@@ -46,6 +49,18 @@ class FakeKeychain:
             return keychain.DUPLICATE, None
         self.items[key] = dict(attrs)
         return 0, None
+
+    def update(self, query: dict[str, Any], attrs: dict[str, Any]) -> int:
+        if self.update_status is not None:
+            return self.update_status
+        item = self.items.get((query["service"], query["account"]))
+        if item is None:
+            return keychain.NOT_FOUND
+        item["data"] = attrs["data"]
+        return 0
+
+    def delete(self, query: dict[str, Any]) -> int:
+        return 0 if self.items.pop((query["service"], query["account"]), None) else keychain.NOT_FOUND
 
     def key(self, service: str = "PixelCat-tests-never") -> bytes:
         return self.items[(service, keychain.ACCOUNT)]["data"]
@@ -238,3 +253,95 @@ def test_real_keychain_round_trip(monkeypatch: pytest.MonkeyPatch) -> None:
         status = S.SecItemDelete({S.kSecClass: S.kSecClassGenericPassword, S.kSecAttrService: svc,
                                   S.kSecAttrAccount: keychain.ACCOUNT})
         assert status in (0, keychain.NOT_FOUND)
+
+
+# ------------------------------------------------------------------ self-update: hand-over of the key
+def test_a_missing_key_item_on_read_is_key_missing(kc: FakeKeychain) -> None:
+    from pixelcat.domain import KeyMissing
+
+    store = keychain.MacSecretStore()
+    blob = keychain.MacSecretStore().protect(b"x")
+    del kc.items[("PixelCat-tests-never", keychain.ACCOUNT)]
+    with pytest.raises(KeyMissing):
+        store.unprotect(blob)
+    assert issubclass(KeyMissing, Unreadable)
+
+
+def test_adopting_a_key_re_writes_the_item_and_primes_the_cache(kc: FakeKeychain) -> None:
+    old = keychain.MacSecretStore()
+    blob = old.protect(b"save")
+    new = keychain.MacSecretStore()
+    new.adopt_key(old.export_key() or b"")
+    assert len(kc.module.called("SecItemUpdate")) == 1 and not len(kc.module.called("SecItemCopyMatching")) > 1
+    assert new.unprotect(blob) == b"save" and len(kc.module.called("SecItemCopyMatching")) == 1   # (old's read only)
+
+
+def test_adopting_adds_the_item_when_there_is_none(kc: FakeKeychain) -> None:
+    store = keychain.MacSecretStore()
+    store.adopt_key(bytes(range(32)))
+    assert kc.key() == bytes(range(32)) and store.key_exists()
+
+
+def test_adopting_a_wrong_sized_key_or_a_refused_update_raises(kc: FakeKeychain) -> None:
+    store = keychain.MacSecretStore()
+    with pytest.raises(SecretStoreUnavailable):
+        store.adopt_key(b"short")
+    kc.update_status = -25293
+    with pytest.raises(SecretStoreUnavailable):
+        store.adopt_key(bytes(32))
+    assert not store.key_exists()
+
+
+def test_export_gives_this_runs_key_and_never_makes_one(kc: FakeKeychain) -> None:
+    store = keychain.MacSecretStore()
+    assert store.export_key() is None and not kc.items
+    store.protect(b"x")
+    assert store.export_key() == kc.key()
+    kc.read_status = -128
+    assert keychain.MacSecretStore().export_key() is None
+
+
+def test_key_exists_only_tells_about_this_run(kc: FakeKeychain) -> None:
+    keychain.MacSecretStore().protect(b"x")
+    fresh = keychain.MacSecretStore()
+    assert not fresh.key_exists() and not len(kc.module.called("SecItemCopyMatching")) > 1
+    fresh.protect(b"y")
+    assert fresh.key_exists()
+
+
+def test_deleting_the_key_item(kc: FakeKeychain) -> None:
+    store = keychain.MacSecretStore()
+    store.protect(b"x")
+    store.delete_key()
+    assert not kc.items and not store.key_exists()
+    store.delete_key()                                         # nothing there: fine
+
+
+def test_the_read_hooks_run_around_the_first_read_only(kc: FakeKeychain) -> None:
+    calls: list[str] = []
+    store = keychain.MacSecretStore()
+    store.read_hooks = (lambda: calls.append("before"), lambda: calls.append("after"))
+    store.protect(b"x")
+    store.protect(b"y")
+    assert calls == ["before", "after"]
+
+
+def test_the_dev_channel_has_its_own_service(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pixelcat.updates import buildinfo
+
+    monkeypatch.delenv("PIXELCAT_KEYCHAIN_SERVICE")
+    monkeypatch.delenv("PIXELCAT_INSTANCE", raising=False)
+    monkeypatch.setattr(buildinfo, "app_suffix", lambda: " Dev")
+    assert keychain.service() == "PixelCat Dev"
+    monkeypatch.setattr(buildinfo, "app_suffix", lambda: "")
+    assert keychain.service() == "PixelCat"
+
+
+def test_a_test_keychain_is_used_for_every_call(kc: FakeKeychain, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PIXELCAT_TEST_KEYCHAIN", "/x/test.keychain-db")
+    store = keychain.MacSecretStore()
+    store.protect(b"x")
+    attrs = kc.items[("PixelCat-tests-never", keychain.ACCOUNT)]
+    assert attrs["use-keychain"] == "keychain:/x/test.keychain-db" and "search-list" not in attrs
+    store.adopt_key(bytes(32))
+    store.delete_key()

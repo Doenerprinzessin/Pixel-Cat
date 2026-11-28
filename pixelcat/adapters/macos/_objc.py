@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib
 import logging
+import os
 import subprocess
 import threading
 from types import ModuleType
@@ -67,10 +68,14 @@ def available() -> bool:
 
 
 # ------------------------------------------------------------------ subprocesses
-def run(argv: list[str], timeout: float, input: str | None = None) -> subprocess.CompletedProcess[str]:
-    """Run a program and wait for it (text in and out, never a shell); raises OSError / TimeoutExpired."""
+def run(argv: list[str], timeout: float, input: str | None = None,
+        env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    """Run a program and wait for it (text in and out, never a shell); raises OSError / TimeoutExpired.
+    ``env`` adds variables to the environment (for secrets a program reads from ``env:NAME``, never argv);
+    without ``input`` the program's stdin is closed."""
+    full = {**os.environ, **env} if env else None
     return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, input=input, check=False,
-                          close_fds=True)
+                          close_fds=True, env=full, stdin=None if input is not None else subprocess.DEVNULL)
 
 
 def spawn(argv: list[str], cwd: str | None = None) -> subprocess.Popen[bytes]:
