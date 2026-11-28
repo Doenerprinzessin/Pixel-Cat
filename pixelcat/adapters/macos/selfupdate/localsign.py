@@ -154,6 +154,8 @@ class Signer:
         return [ln.strip().strip('"') for ln in out.splitlines() if ln.strip()] if rc == 0 else []
 
     def _set_search_list(self, paths: list[str]) -> None:
+        if not paths:
+            raise SigningError("refusing to set an empty keychain search list")
         rc, out = self._run([SECURITY, "list-keychains", "-d", "user", "-s", *paths])
         if rc != 0:
             raise SigningError(f"list-keychains -s failed: {out[-200:]}")
@@ -270,9 +272,12 @@ class Signer:
         if meta is not None:
             if not self.keychain.exists():
                 raise IdentityUnusable("the signing keychain was deleted")
-            self._unlock(self.password())
-            if not self._has_identity(meta["sha1"]):
-                raise IdentityUnusable("the signing identity is missing from its keychain")
+            try:
+                self._unlock(self.password())
+                if not self._has_identity(meta["sha1"]):
+                    raise IdentityUnusable("the signing identity is missing from its keychain")
+            finally:
+                self._lock()
             return Identity(meta["sha1"].upper(), self.keychain, False)
         if self.keychain.exists():                  # a first attempt that never finished: nothing was signed
             self.remove_keychain()
@@ -281,6 +286,8 @@ class Signer:
     def _create(self) -> Identity:
         kc_pw, p12_pw = secrets.token_urlsafe(32), secrets.token_urlsafe(24)
         saved = self.search_list()
+        if not saved:
+            raise SigningError("refusing to change an empty keychain search list")
         work = Path(tempfile.mkdtemp(prefix="newid-", dir=self.dir))
         try:
             os.chmod(work, 0o700)

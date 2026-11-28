@@ -58,6 +58,28 @@ def test_the_identity_is_made_once_and_never_again(signer: Signer, tools: FakeTo
     assert sum(c[0].endswith("openssl") and c[1] == "req" for c in tools.calls) == 1
 
 
+def test_reusing_the_identity_leaves_the_keychain_locked(signer: Signer, tools: FakeTools) -> None:
+    signer.ensure_identity()
+    tools.locked = False
+    signer.ensure_identity()
+    assert tools.locked
+    tools.locked = False
+    tools.identity_imported = False                         # the identity is gone: the check fails, still locked
+    with pytest.raises(IdentityUnusable):
+        signer.ensure_identity()
+    assert tools.locked
+
+
+def test_an_empty_search_list_is_never_written_back(signer: Signer, tools: FakeTools) -> None:
+    tools.search_list = []
+    with pytest.raises(SigningError, match="empty"):
+        signer.ensure_identity()
+    with pytest.raises(SigningError, match="empty"):
+        signer._set_search_list([])
+    assert not any(c[:2] == [localsign.SECURITY, "list-keychains"] and "-s" in c for c in tools.calls)
+    assert signer.metadata() is None
+
+
 def test_no_password_in_argv_and_the_plain_file_is_private(signer: Signer, tools: FakeTools) -> None:
     signer.ensure_identity()
     pw = tools.password
