@@ -9,7 +9,7 @@ import pytest
 
 from pixelcat import chats, paths
 from pixelcat.chats import ChatStore
-from pixelcat.domain.secrets import SecretStoreUnavailable
+from pixelcat.domain.secrets import KeyMissing, SecretStoreUnavailable
 
 
 @pytest.fixture
@@ -204,12 +204,14 @@ def files(store: ChatStore) -> dict[str, bytes]:
     return {p.name: p.read_bytes() for p in store.folder().iterdir()}
 
 
+@pytest.mark.parametrize("error", [SecretStoreUnavailable("the keychain is locked"), KeyMissing("no key")],
+                         ids=["unavailable", "key-missing"])
 @pytest.mark.parametrize("first", ["index", "load"])
-def test_a_locked_secret_store_writes_nothing_this_run(store: ChatStore, dpapi, first: str) -> None:  # type: ignore[no-untyped-def]
+def test_a_locked_secret_store_writes_nothing_this_run(store: ChatStore, dpapi, first: str, error) -> None:  # type: ignore[no-untyped-def]
     for n in (1, 2):
         store.save(chat(n))
     before = files(store)
-    dpapi.unprotect_error = SecretStoreUnavailable("the keychain is locked")
+    dpapi.unprotect_error = error
     if first == "index":
         assert store.index() == []
     else:

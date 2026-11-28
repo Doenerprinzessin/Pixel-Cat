@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import paths, savecrypt, savegate
-from .domain.secrets import SecretStoreUnavailable
+from .domain.secrets import KeyMissing, SecretStoreUnavailable
 
 if TYPE_CHECKING:
     from .ports import SecretStore
@@ -97,7 +97,7 @@ class ChatStore:
     def _read(self, path: Path) -> Any:
         try:
             plain = self.secrets.unprotect(path.read_bytes())
-        except SecretStoreUnavailable:
+        except (SecretStoreUnavailable, KeyMissing):
             self.locked = True
             raise
         return json.loads(plain.decode("utf-8"))

@@ -124,6 +124,21 @@ def test_a_missing_key_is_unreadable_and_not_made(kc: FakeKeychain) -> None:
     assert kc.items == {} and len(kc.module.called("SecItemAdd")) == 1
 
 
+def test_no_new_key_is_made_next_to_a_save(kc: FakeKeychain) -> None:
+    from pixelcat import paths
+
+    store = keychain.MacSecretStore()
+    store.protect(b"first")
+    kc.items.clear()                                   # the Keychain item was deleted
+    (paths.data_dir() / "save.bak").write_bytes(b"made with the lost key")
+    with pytest.raises(SecretStoreUnavailable, match="save exists"):
+        keychain.MacSecretStore().protect(b"second")
+    assert kc.items == {}
+    (paths.data_dir() / "save.bak").unlink()           # "start fresh" moved the save aside
+    keychain.MacSecretStore().protect(b"third")
+    assert len(kc.items) == 1
+
+
 def test_a_windows_save_never_asks_the_keychain(kc: FakeKeychain) -> None:
     with pytest.raises(Unreadable):
         keychain.MacSecretStore().unprotect(b"\x01\x00\x00\x00" + os.urandom(200))

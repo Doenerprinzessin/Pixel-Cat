@@ -139,6 +139,17 @@ def _update(svc: str, key: bytes) -> int:
     return int(sec.SecItemUpdate(_item(sec, svc), {sec.kSecValueData: key}))
 
 
+def _refuse_over_save() -> None:
+    """A new key never goes next to a save that was made with the lost one: that would lock the save for good.
+    (The core's "start fresh" moves the save files aside first, then a key may be made.)"""
+    from ... import paths
+
+    data = paths.data_dir()
+    if any((data / name).exists() for name in ("save.dat", "save.bak")):
+        raise SecretStoreUnavailable("the Keychain has no Pixel Cat key but a save exists: not making a new key "
+                                     "(it would lock the save for good)")
+
+
 class MacSecretStore:
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -161,6 +172,7 @@ class MacSecretStore:
                 if hooks:
                     hooks[1]()
             if key is None and create:
+                _refuse_over_save()
                 new = os.urandom(KEY_LEN)
                 status = _add(svc, new)
                 if status == OK:

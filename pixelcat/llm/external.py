@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 from .. import paths, savecrypt, savegate
-from ..domain.secrets import SecretStoreUnavailable
+from ..domain.secrets import KeyMissing, SecretStoreUnavailable
 from ..ports.llm import ProviderInfo
 
 if TYPE_CHECKING:
@@ -262,7 +262,7 @@ class Credentials:
                     self._data = data if isinstance(data, dict) else {}
             except FileNotFoundError:
                 pass
-            except SecretStoreUnavailable as e:
+            except (SecretStoreUnavailable, KeyMissing) as e:
                 self.locked = True
                 log.warning("keys.dat can't be opened right now (%s) - not using or changing it this run", e)
             except (OSError, ValueError, savecrypt.Unreadable):

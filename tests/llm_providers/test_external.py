@@ -186,14 +186,15 @@ def test_missing_keys_file_reads_as_empty(tmp_path, fake_crypt):
     assert not (tmp_path / "keys.dat").exists()
 
 
-def test_keys_file_with_a_locked_secret_store_is_never_overwritten(tmp_path, fake_crypt, monkeypatch):
-    from pixelcat.domain.secrets import SecretStoreUnavailable
+@pytest.mark.parametrize("error", ["unavailable", "key_missing"])
+def test_keys_file_with_a_locked_secret_store_is_never_overwritten(tmp_path, fake_crypt, monkeypatch, error):
+    from pixelcat.domain.secrets import KeyMissing, SecretStoreUnavailable
 
     X.Credentials(tmp_path, secrets=fake_crypt).set("anthropic_key", "sk-ant-1")
     before = (tmp_path / "keys.dat").read_bytes()
 
     def locked(blob):
-        raise SecretStoreUnavailable("the keychain is locked")
+        raise (KeyMissing("no key") if error == "key_missing" else SecretStoreUnavailable("the keychain is locked"))
     with monkeypatch.context() as m:
         m.setattr(fake_crypt, "unprotect", locked)
         c = X.Credentials(tmp_path, secrets=fake_crypt)
