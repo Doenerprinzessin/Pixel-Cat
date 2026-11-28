@@ -19,9 +19,6 @@ jobs:
     name: build, sign and publish
     runs-on: macos-latest   # Apple Silicon
     timeout-minutes: 60
-    env:
-      PIXELCAT_RELEASE_SIGNING_KEY: ${{ secrets.PIXELCAT_RELEASE_SIGNING_KEY }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
 
@@ -35,6 +32,8 @@ jobs:
         run: python -m pip install -r requirements.txt
 
       - name: Check the tag, the version and the keys
+        env:
+          HAVE_SIGNING_KEY: ${{ secrets.PIXELCAT_RELEASE_SIGNING_KEY != '' }}   # (only whether it is set, never the key)
         run: |
           VERSION="$(python -c 'import pixelcat; print(pixelcat.__version__)')"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
@@ -50,7 +49,7 @@ jobs:
               sys.exit("::error::RELEASE_PUBLIC_KEY equals the throwaway TEST_PUBLIC_KEY")
           print("release public key:", keys.RELEASE_PUBLIC_KEY)
           PY
-          if [ -z "${PIXELCAT_RELEASE_SIGNING_KEY}" ]; then
+          if [ "${HAVE_SIGNING_KEY}" != "true" ]; then
             echo "::error::secret PIXELCAT_RELEASE_SIGNING_KEY is empty (gh secret set PIXELCAT_RELEASE_SIGNING_KEY < ~/.pixelcat/release-signing-key.pem)"; exit 1
           fi
 
@@ -66,6 +65,8 @@ jobs:
           test -f "dist/PixelCat-${VERSION}-arm64.dmg"
 
       - name: Sign the dmg and the feed
+        env:
+          PIXELCAT_RELEASE_SIGNING_KEY: ${{ secrets.PIXELCAT_RELEASE_SIGNING_KEY }}   # only the signing steps see it
         run: |
           DMG="dist/PixelCat-${VERSION}-arm64.dmg"
           git fetch --force --tags origin
@@ -88,6 +89,8 @@ jobs:
 
       - name: Publish the release
         if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           FILES=("dist/PixelCat-${VERSION}-arm64.dmg" "dist/PixelCat-${VERSION}-arm64.dmg.sig" dist/feed.json dist/feed.json.sig)
           if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
