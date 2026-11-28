@@ -73,4 +73,43 @@ def test_persistence_uses_the_marks(tmp_path: Path) -> None:
 def test_no_installer_says_so(capsys: pytest.CaptureFixture[str]) -> None:
     assert storage.MacInstaller().run_quiet(None) == 1
     out = capsys.readouterr().out
-    assert "no installer on macOS" in out and "PR 6" not in out
+    assert "no installer on macOS" in out and "drag pixel cat into applications" in out.lower() and "PR 6" not in out
+
+
+class _Updates:
+    def __init__(self, ok: bool = True) -> None:
+        self.calls: list[tuple[object, bool]] = []
+        self.ok = ok
+
+    def uninstall(self, keep: object, delete_data: bool = True):  # type: ignore[no-untyped-def]
+        from pixelcat.domain.updates import UninstallResult
+
+        self.calls.append((keep, delete_data))
+        return UninstallResult(self.ok, "done")
+
+
+def _args(**kw: bool):  # type: ignore[no-untyped-def]
+    import argparse
+
+    return argparse.Namespace(**{"uninstall": True, "delete_data": False, **kw})
+
+
+def test_install_only_says_where_the_app_goes(capsys: pytest.CaptureFixture[str]) -> None:
+    updates = _Updates()
+    inst = storage.MacInstaller(updates)
+    assert inst.run_quiet(_args(uninstall=False)) == 1 and inst.run_window("install") == 1
+    assert "Applications" in capsys.readouterr().out and updates.calls == []
+
+
+def test_quiet_uninstall_keeps_the_data_unless_told(capsys: pytest.CaptureFixture[str]) -> None:
+    updates = _Updates()
+    inst = storage.MacInstaller(updates, lambda: True)
+    assert inst.run_quiet(_args()) == 0 and inst.run_quiet(_args(delete_data=True)) == 0
+    assert updates.calls == [(None, False), (None, True)] and "done" in capsys.readouterr().out
+    assert storage.MacInstaller(_Updates(ok=False)).run_quiet(_args()) == 1
+
+
+def test_uninstall_stops_while_the_cat_runs(capsys: pytest.CaptureFixture[str]) -> None:
+    updates = _Updates()
+    assert storage.MacInstaller(updates, lambda: False).run_quiet(_args()) == 1
+    assert updates.calls == [] and "quit it first" in capsys.readouterr().out

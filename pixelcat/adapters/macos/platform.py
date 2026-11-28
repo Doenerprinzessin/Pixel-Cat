@@ -12,6 +12,7 @@ from .keychain import MacSecretStore
 from .notifications import MacNotifications
 from .processes import MacProcesses
 from .profile import MAC
+from .selfupdate import MacSelfUpdate
 from .storage import MacInstaller, MacKnownFolders, MacSaveMarks
 from .system import MacSystem
 from .windows import MacWindows
@@ -19,10 +20,13 @@ from ...ports import Platform
 
 
 def build() -> Platform:
+    system, secrets, autostart = MacSystem(), MacSecretStore(), MacAutostart()
+    updates = MacSelfUpdate(secrets, release_lock=system.release_single_instance,
+                            acquire_lock=system.acquire_single_instance, autostart_off=lambda: autostart.set(False))
     return Platform(
         name="macos", display=MacDisplay(), windows=MacWindows(), input=MacInput(), clipboard=MacClipboard(),
-        accessibility=MacAccessibility(), capture=MacCapture(), system=MacSystem(), apps=MacApps(),
-        processes=MacProcesses(), notifications=MacNotifications(), secrets=MacSecretStore(),
-        folders=MacKnownFolders(), autostart=MacAutostart(), save_marks=MacSaveMarks(), installer=MacInstaller(),
-        profile=MAC,
+        accessibility=MacAccessibility(), capture=MacCapture(), system=system, apps=MacApps(),
+        processes=MacProcesses(), notifications=MacNotifications(), secrets=secrets,
+        folders=MacKnownFolders(), autostart=autostart, save_marks=MacSaveMarks(),
+        installer=MacInstaller(updates, system.acquire_single_instance), profile=MAC, updates=updates,
     )

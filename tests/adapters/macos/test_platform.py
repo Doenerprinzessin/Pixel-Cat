@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from pixelcat.adapters.macos import (apps, autostart, ax, capture, clipboard, display, inputs, keychain, notifications,
-                                     platform, processes, storage, system, windows)
+                                     platform, processes, selfupdate, storage, system, windows)
 from pixelcat.adapters.macos.profile import MAC
 from pixelcat.domain import KNOWN_FOLDERS, Unreadable
 
@@ -24,7 +24,7 @@ def test_build_names_the_platform_and_uses_the_mac_profile(plat):  # type: ignor
                 "processes": processes.MacProcesses, "notifications": notifications.MacNotifications,
                 "secrets": keychain.MacSecretStore, "folders": storage.MacKnownFolders,
                 "autostart": autostart.MacAutostart, "save_marks": storage.MacSaveMarks,
-                "installer": storage.MacInstaller}
+                "installer": storage.MacInstaller, "updates": selfupdate.MacSelfUpdate}
     assert {name: type(getattr(plat, name)) for name in expected} == expected
 
 

@@ -84,7 +84,8 @@ MAC = Profile(
     text_editor="TextEdit",
     new_chat_keys="Cmd+N",
     setup_hint="Install it from ollama.com (the Mac app; open it once), then try again.",
-    build_hint="",                     # no installer yet: MacInstaller says so
+    build_hint=("The Mac app is built with:  python build_mac.py --dev  (see the README); "
+                "install it by dragging it into Applications."),
     held_hint="ctrl, shift, alt (option), win (cmd)",
     primary="cmd",
     doc_end="cmd+down",

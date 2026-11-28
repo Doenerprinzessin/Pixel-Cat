@@ -1,6 +1,6 @@
 """KnownFolders, SaveMarks and InstallerPort on macOS: the user's folders under the home folder (``$HOME``, so
-tests stay isolated), the protected-save marks as a JSON file next to the data folder, and no installer (the
-app bundle comes with PR 6)."""
+tests stay isolated), the protected-save marks as a JSON file next to the data folder, and the "installer": there
+is nothing to run (drag the app into Applications); ``--uninstall`` is the self-update's uninstall flow."""
 from __future__ import annotations
 
 import json
@@ -8,6 +8,7 @@ import logging
 import os
 import tempfile
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -16,8 +17,8 @@ log = logging.getLogger(__name__)
 # the domain's KNOWN_FOLDERS -> their folders in the home folder (macOS doesn't redirect them)
 FOLDERS = {"desktop": "Desktop", "documents": "Documents", "downloads": "Downloads", "pictures": "Pictures",
            "music": "Music", "videos": "Movies"}
-NO_INSTALLER = ("There's no installer on macOS yet - Pixel Cat runs without one: just start it "
-                "(a macOS app comes later).")
+NO_INSTALLER = "There's no installer on macOS: drag Pixel Cat into Applications."
+RUNNING = "Pixel Cat is running: quit it first, then uninstall."
 
 
 class MacKnownFolders:
@@ -102,17 +103,33 @@ class MacSaveMarks:
 
 
 class MacInstaller:
-    """No installer on macOS yet (reached only from a built app: ``--install`` / ``--uninstall``)."""
+    """``--install`` says where the app goes; ``--uninstall`` (reached only from a built app) runs the uninstall
+    flow without asking: it keeps the data folder and the Keychain item unless ``--delete-data`` says otherwise."""
+
+    def __init__(self, updates: Any = None, acquire_instance: Callable[[], bool] | None = None) -> None:
+        self.updates = updates
+        self.acquire_instance = acquire_instance
 
     def is_setup_name(self, path: str | Path) -> bool:
         return False
 
     def run_quiet(self, args: Any) -> int:
-        log.warning("no installer on macOS yet")
-        print(NO_INSTALLER)
-        return 1
+        if args is None or not getattr(args, "uninstall", False) or self.updates is None:
+            log.info("no installer on macOS")
+            print(NO_INSTALLER)
+            return 1
+        return self._uninstall(bool(getattr(args, "delete_data", False)))
 
     def run_window(self, mode: str) -> int:
-        log.warning("no installer on macOS yet")
-        print(NO_INSTALLER)
-        return 1
+        if mode != "uninstall" or self.updates is None:
+            print(NO_INSTALLER)
+            return 1
+        return self._uninstall(False)
+
+    def _uninstall(self, delete_data: bool) -> int:
+        if self.acquire_instance is not None and not self.acquire_instance():
+            print(RUNNING)
+            return 1
+        result = self.updates.uninstall(None, delete_data=delete_data)
+        print(result.message)
+        return 0 if result.ok else 1

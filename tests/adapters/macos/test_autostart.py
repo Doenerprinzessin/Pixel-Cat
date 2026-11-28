@@ -52,11 +52,25 @@ def test_another_copys_agent_is_not_ours(isolated_dirs: Path) -> None:
     assert autostart.MacAutostart().set(True) is True and autostart.MacAutostart().enabled() is True
 
 
-def test_the_built_app_starts_itself(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_the_built_app_is_opened_through_launchservices(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     exe = tmp_path / "PixelCat.app/Contents/MacOS/PixelCat"
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "executable", str(exe))
-    assert autostart.launch_command() == [str(exe.resolve())]
+    assert autostart.launch_command() == ["/usr/bin/open", "-a", str((tmp_path / "PixelCat.app").resolve())]
+
+
+def test_a_frozen_program_outside_a_bundle_starts_itself(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "pixelcat"))
+    assert autostart.launch_command() == [str((tmp_path / "pixelcat").resolve())]
+
+
+def test_the_dev_channel_has_its_own_label(monkeypatch: pytest.MonkeyPatch, isolated_dirs: Path) -> None:
+    from pixelcat.updates import buildinfo
+
+    monkeypatch.setattr(buildinfo, "is_dev", lambda: True)
+    assert autostart.label() == "com.pixelcat.PixelCat" + "Dev"
+    assert autostart.plist_path().name == "com.pixelcat.PixelCatDev.plist"
 
 
 def test_a_failed_write_says_false(monkeypatch: pytest.MonkeyPatch, isolated_dirs: Path) -> None:
