@@ -12,6 +12,11 @@ the files are left as they are and nothing is saved for the rest of the run (``l
 "locked"), so a working save is never overwritten by a new cat.  A save that can't be protected
 (a first run with the keychain locked, or "Deny") stops saving for the run too (``is_locked``):
 the secret store isn't asked again and again.
+A save that exists while the secret store has no key at all (KeyMissing: the macOS Keychain item was deleted)
+is never overwritten either: it is locked for the run (``last_load`` = "key_missing") until the user chooses
+"Start fresh" (the files are moved aside, then a new key may be made).  A save that can't be read although the
+copy an update made before it (``updates/backup/data/save.dat``) can be, is locked too (``last_load`` =
+"restorable"): the user may restore that copy (:func:`resolve_locked_start`).
 Every load also checks that the XP adds up: a game gives at most MAX_XP_PER_PLAY, so the XP
 can't be more than the games played could give.
 
@@ -26,14 +31,16 @@ import hashlib
 import json
 import logging
 import os
+import shutil
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import paths, savecrypt
-from .domain.secrets import SecretStoreUnavailable
+from . import paths, savecrypt, savegate
+from .domain.secrets import KeyMissing, SecretStoreUnavailable
 
 if TYPE_CHECKING:
     from .ports import SaveMarks, SecretStore
@@ -53,6 +60,7 @@ PROGRESS_FIELDS = ("xp", "skin", "hat", "best_round", "game_best", "game_plays",
                    "pets", "feeds", "plays", "ui_style", "ui_accent", "ui_size", "ui_font")
 
 last_load = "fresh"                       # how the last load_state went (the app tells the user if needed)
+update_backup: Path | None = None        # with last_load == "restorable": the update's copy of the save that works
 _locked: set[Path] = set()               # folders whose save couldn't be opened this run: never written
 
 
@@ -205,12 +213,83 @@ def _write(path: Path, data: bytes) -> None:
     os.replace(tmp, path)
 
 
+def _update_copy(d: Path, secrets: SecretStore) -> Path | None:
+    """The save an update copied aside (updates/backup/data), if it can be read with the current key."""
+    for name in (SAVE_NAME, BACKUP_NAME):
+        path = d / "updates" / "backup" / "data" / name
+        try:
+            if path.is_file():
+                _decode(path.read_bytes(), secrets)
+                return path
+        except (OSError, savecrypt.Unreadable, SecretStoreUnavailable):
+            continue
+    return None
+
+
+def _set_aside(files: list[Path]) -> None:
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    for path in files:
+        try:
+            path.rename(path.with_name(f"unreadable-{stamp}-{path.name}"))
+        except OSError:
+            log.warning("couldn't move %s aside", path, exc_info=True)
+
+
+def resolve_locked_start(folder: Path | None = None, *, secrets: SecretStore, marks: SaveMarks,
+                         ask: Callable[[str, list[str]], str]) -> SavedState | None:
+    """After :func:`load_state` said "key_missing" or "restorable": ask the user (``ask(text, choices)`` returns
+    a choice; the first is the safe one: keep everything as it is) and act.  Returns the state to run with,
+    or None if nothing changed (the save stays locked for this run).  Nothing is ever overwritten: the
+    files that don't work are moved aside first."""
+    global last_load, update_backup
+    d = folder or paths.data_dir()
+    if last_load == "restorable" and update_backup is not None:
+        choice = ask("Pixel Cat can't read its save, but the copy it made before the last update works. "
+                     "Restore that copy? (The unreadable files are kept aside.)",
+                     ["Not now", "Restore the copy", "Start fresh"])
+    elif last_load == "key_missing":
+        choice = ask("Pixel Cat's key is missing from the Keychain (it was deleted), so its save can't be "
+                     "opened. The save is kept; nothing is saved until you decide. Start fresh with a new cat? "
+                     "(The old files are kept aside.)", ["Not now", "Start fresh"])
+    else:
+        return None
+    if choice not in ("Restore the copy", "Start fresh"):
+        return None
+    names = [SAVE_NAME, BACKUP_NAME] + (["keys.dat", "chats"] if last_load == "key_missing" else [])
+    aside = [p for name in names if (p := d / name).exists()]   # (keys and chats: made with the lost key)
+    if choice == "Start fresh":
+        _set_aside(aside)
+        if any(p.exists() for p in aside):
+            return None                          # couldn't move something away: never write over it
+        _locked.discard(d.resolve())
+        last_load = "unreadable"
+        update_backup = None
+        return SavedState()
+    source = update_backup
+    assert source is not None
+    _set_aside(aside)
+    if any(p.exists() for p in aside):
+        return None
+    try:
+        data = source.read_bytes()
+        for name in (SAVE_NAME, BACKUP_NAME):
+            _write(d / name, data)
+    except OSError:
+        log.exception("couldn't restore the update's copy of the save")
+        return None
+    _locked.discard(d.resolve())
+    update_backup = None
+    return load_state(d, secrets=secrets, marks=marks)
+
+
 def load_state(folder: Path | None = None, *, secrets: SecretStore, marks: SaveMarks) -> SavedState:
     """The saved state: save.dat, else its backup, else the old state.json (converted once),
     else a new cat.  ``last_load`` says which: "save", "backup", "converted", "fresh", or
     "unreadable" (files there but none could be read - they are kept aside), or "locked" (the
-    secret store couldn't be used: the files stay as they are and save_state won't write this run)."""
-    global last_load
+    secret store couldn't be used: the files stay as they are and save_state won't write this run), or
+    "key_missing" / "restorable" (see the module docstring: kept as they are, locked, the user decides)."""
+    global last_load, update_backup
+    update_backup = None
     d = folder or paths.data_dir()
     bad: list[Path] = []
     for name in (SAVE_NAME, BACKUP_NAME):
@@ -225,6 +304,11 @@ def load_state(folder: Path | None = None, *, secrets: SecretStore, marks: SaveM
             _locked.add(d.resolve())
             last_load = "locked"
             return SavedState()
+        except KeyMissing as e:
+            log.warning("%s can't be opened: %s - not saving this run, the files stay as they are", name, e)
+            _locked.add(d.resolve())
+            last_load = "key_missing"
+            return SavedState()
         except (OSError, savecrypt.Unreadable) as e:
             log.warning("%s can't be read: %s", name, e)
             bad.append(path)
@@ -234,12 +318,13 @@ def load_state(folder: Path | None = None, *, secrets: SecretStore, marks: SaveM
             log.warning("loaded the backup save instead")
         return st
     if bad:                                     # changed by hand, or another account's save
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        for path in bad:
-            try:
-                path.rename(path.with_name(f"unreadable-{stamp}-{path.name}"))
-            except OSError:
-                log.warning("couldn't move %s aside", path, exc_info=True)
+        update_backup = _update_copy(d, secrets)
+        if update_backup is not None:
+            log.warning("the save can't be read, but the copy from before the last update can - asking")
+            _locked.add(d.resolve())
+            last_load = "restorable"
+            return SavedState()
+        _set_aside(bad)
         log.warning("no readable save - starting fresh (the unreadable files are kept)")
         last_load = "unreadable"
         return SavedState()
@@ -273,6 +358,9 @@ def save_state(st: SavedState, folder: Path | None = None, touch: bool = True, *
     if touch:
         st.last_seen = time.time()
     d = folder or paths.data_dir()
+    if savegate.paused():
+        log.debug("not saving: an update is copying the data")
+        return
     if d.resolve() in _locked:
         log.debug("not saving: the save couldn't be opened this run")
         return

@@ -13,7 +13,8 @@ from pathlib import Path
 import pytest
 
 from pixelcat import paths, persistence, progress, savecrypt
-from pixelcat.domain.secrets import SecretStoreUnavailable
+from pixelcat import savegate
+from pixelcat.domain.secrets import KeyMissing, SecretStoreUnavailable
 from pixelcat.persistence import SavedState
 
 DATA = Path(__file__).parent / "data"
@@ -521,3 +522,126 @@ def test_import_round_trip_into_a_state(tmp_path: Path) -> None:
     persistence.apply_progress(st, persistence.read_export(p))
     assert (st.xp, st.skin, st.best_round, st.game_plays) == (900, "ginger", 7, {"laser": 3, "mice": 2})
     assert not st.auto_mode and st.auto_approved_tools == []
+
+
+# ---------------------------------------------------------------- no key / the update's copy (macOS)
+@pytest.fixture
+def fresh_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(persistence, "_locked", set())
+    monkeypatch.setattr(persistence, "update_backup", None)
+
+
+def snapshot(d: Path) -> dict[str, bytes]:
+    return {str(p.relative_to(d)): p.read_bytes() for p in d.rglob("*") if p.is_file()}
+
+
+def test_a_missing_key_locks_the_save_and_never_overwrites_it(env, folder: Path, fresh_run) -> None:  # type: ignore[no-untyped-def]
+    env.save(played(), folder)
+    before = snapshot(folder)
+    env.secrets.unprotect_error = KeyMissing("there is no Pixel Cat key in the Keychain")
+    st = env.load(folder)
+    assert st.xp == 0 and persistence.last_load == "key_missing" and persistence.is_locked(folder)
+    env.secrets.unprotect_error = None
+    env.save(SavedState(), folder)                                          # (a new cat must not overwrite it)
+    assert snapshot(folder) == before
+
+
+def test_start_fresh_moves_everything_aside_and_unlocks(env, folder: Path, fresh_run) -> None:  # type: ignore[no-untyped-def]
+    env.save(played(), folder)
+    (folder / "keys.dat").write_bytes(b"keys")
+    (folder / "chats").mkdir()
+    (folder / "chats" / "a.chat").write_bytes(b"chat")
+    env.secrets.unprotect_error = KeyMissing("no key")
+    env.load(folder)
+    asked: list[tuple[str, list[str]]] = []
+    env.secrets.unprotect_error = None
+    st = persistence.resolve_locked_start(folder, secrets=env.secrets, marks=env.marks,
+                                          ask=lambda text, choices: asked.append((text, choices)) or "Start fresh")
+    assert st is not None and st.xp == 0 and asked[0][1] == ["Not now", "Start fresh"]
+    assert not persistence.is_locked(folder)
+    names = files(folder)
+    assert not {"save.dat", "save.bak", "keys.dat", "chats"} & set(names)
+    assert sum(n.startswith("unreadable-") for n in names) == 4
+    env.save(played(450), folder)
+    assert env.load(folder).xp == 450
+
+
+def test_not_now_changes_nothing(env, folder: Path, fresh_run) -> None:  # type: ignore[no-untyped-def]
+    env.save(played(), folder)
+    env.secrets.unprotect_error = KeyMissing("no key")
+    env.load(folder)
+    before = snapshot(folder)
+    assert persistence.resolve_locked_start(folder, secrets=env.secrets, marks=env.marks,
+                                            ask=lambda t, c: c[0]) is None
+    assert snapshot(folder) == before and persistence.is_locked(folder)
+
+
+def test_other_unreadable_saves_still_start_fresh_without_asking(env, folder: Path, fresh_run) -> None:  # type: ignore[no-untyped-def]
+    env.save(played(), folder)
+    env.secrets.account = b"another account"                                   # Unreadable, but not KeyMissing
+    assert env.load(folder).xp == 0 and persistence.last_load == "unreadable"
+    assert persistence.resolve_locked_start(folder, secrets=env.secrets, marks=env.marks,
+                                            ask=lambda t, c: pytest.fail("asked")) is None
+
+
+def damage_save(folder: Path) -> None:
+    for name in ("save.dat", "save.bak"):
+        (folder / name).write_bytes(WIN + b"garbage")
+
+
+def put_update_copy(folder: Path) -> bytes:
+    copy = folder / "updates" / "backup" / "data"
+    copy.mkdir(parents=True)
+    data = (folder / "save.dat").read_bytes()
+    (copy / "save.dat").write_bytes(data)
+    return data
+
+
+def test_a_damaged_save_with_a_working_update_copy_offers_to_restore_it(env, folder: Path, fresh_run) -> None:  # type: ignore[no-untyped-def]
+    env.save(played(), folder)
+    good = put_update_copy(folder)
+    damage_save(folder)
+    before = snapshot(folder)
+    assert env.load(folder).xp == 0 and persistence.last_load == "restorable"
+    assert snapshot(folder) == before and persistence.is_locked(folder)      # nothing moved yet, nothing written
+    st = persistence.resolve_locked_start(folder, secrets=env.secrets, marks=env.marks,
+                                          ask=lambda t, c: "Restore the copy")
+    assert st is not None and st.xp == 900 and persistence.last_load == "save"
+    assert (folder / "save.dat").read_bytes() == good and not persistence.is_locked(folder)
+    assert sum(n.startswith("unreadable-") for n in files(folder)) == 2       # the damaged files are kept
+    env.save(played(450), folder)
+    assert env.load(folder).xp == 450
+
+
+def test_start_fresh_instead_of_the_update_copy_keeps_the_copy(env, folder: Path, fresh_run) -> None:  # type: ignore[no-untyped-def]
+    env.save(played(), folder)
+    put_update_copy(folder)
+    damage_save(folder)
+    env.load(folder)
+    st = persistence.resolve_locked_start(folder, secrets=env.secrets, marks=env.marks,
+                                          ask=lambda t, c: "Start fresh")
+    assert st is not None and st.xp == 0
+    assert (folder / "updates" / "backup" / "data" / "save.dat").is_file()
+
+
+def test_an_update_copy_that_does_not_work_either_starts_fresh_as_before(env, folder: Path, fresh_run) -> None:  # type: ignore[no-untyped-def]
+    env.save(played(), folder)
+    put_update_copy(folder)
+    damage_save(folder)
+    env.secrets.account = b"another account"
+    assert env.load(folder).xp == 0 and persistence.last_load == "unreadable"
+    assert not persistence.is_locked(folder)
+
+
+# ---------------------------------------------------------------- saves paused while an update copies the data
+def test_nothing_is_saved_while_paused(env, folder: Path, fresh_run) -> None:  # type: ignore[no-untyped-def]
+    env.save(played(), folder)
+    before = snapshot(folder)
+    savegate.pause()
+    try:
+        env.save(played(450), folder)
+        assert snapshot(folder) == before
+    finally:
+        savegate.resume()
+    env.save(played(450), folder)
+    assert env.load(folder).xp == 450

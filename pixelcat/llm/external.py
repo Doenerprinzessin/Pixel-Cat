@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
-from .. import paths, savecrypt
+from .. import paths, savecrypt, savegate
 from ..domain.secrets import SecretStoreUnavailable
 from ..ports.llm import ProviderInfo
 
@@ -275,6 +275,7 @@ class Credentials:
 
     def set(self, name: str, value: Any) -> None:
         with self._lock:
+            savegate.check("saving the keys")
             data = dict(self._load())
             if self.locked:
                 raise SecretStoreUnavailable("The saved keys couldn't be opened this run, so nothing was saved - "

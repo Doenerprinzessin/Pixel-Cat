@@ -280,6 +280,8 @@ class PixelCatApp(QObject):
             QTimer.singleShot(3000, self, self.progress_io.tell_unreadable_save)   # (dropped if the app goes first)
         elif persistence.last_load == "locked" and not self.selftest:
             QTimer.singleShot(3000, self, self.progress_io.tell_locked_save)
+        elif persistence.last_load in ("key_missing", "restorable") and not self.selftest:
+            QTimer.singleShot(3000, self, lambda: self.progress_io.tell_kept_save(persistence.last_load))
         if self.selftest:
             QTimer.singleShot(int(self.selftest * 1000), self._selftest_finish)
         if warm_model and self.cfg.preload_on_start and not self.selftest:

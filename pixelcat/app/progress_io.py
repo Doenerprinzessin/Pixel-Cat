@@ -129,6 +129,17 @@ class ProgressIO:
             "If you exported your progress, load it with Menu &gt; Settings &gt; Your progress &gt; Import progress.",
             "The old file is kept in the PixelCat folder, just in case."]), "OK")
 
+    def tell_kept_save(self, why: str) -> None:
+        """The save was kept untouched because its key is missing from the Keychain ("key_missing"), or because
+        a copy from before an update could replace it ("restorable") and the user didn't choose yet."""
+        first = ("Pixel Cat's key is missing from the Keychain (it was deleted), so the save can't be opened."
+                 if why == "key_missing" else
+                 "The cat couldn't read its save, but the copy it made before the last update can be restored.")
+        self.popups.popup("Not saving this time", paras([
+            first + " Your progress is still in the PixelCat folder, and the cat won't overwrite it.",
+            "Until you restart Pixel Cat nothing is saved. Next time it starts it asks again: you can start "
+            "fresh" + (" or restore the copy." if why == "restorable" else ".")]), "OK")
+
     def tell_locked_save(self, saving: bool = False) -> None:
         """The save couldn't be opened (or, ``saving``, protected) because the secret store (the Keychain) can't
         be used right now."""

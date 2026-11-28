@@ -21,7 +21,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import paths, savecrypt
+from . import paths, savecrypt, savegate
 from .domain.secrets import SecretStoreUnavailable
 
 if TYPE_CHECKING:
@@ -103,6 +103,7 @@ class ChatStore:
         return json.loads(plain.decode("utf-8"))
 
     def _write(self, path: Path, data: Any) -> None:
+        savegate.check("saving the chats")
         if self.locked:
             raise SecretStoreUnavailable("the saved chats couldn't be opened this run - not writing them")
         try:
@@ -195,6 +196,7 @@ class ChatStore:
             log.warning("couldn't delete chat %s: %s", cid, exc)
 
     def delete(self, cid: str) -> None:
+        savegate.check("deleting a chat")
         items = self.index()
         if self.locked:                  # (the index can't be written: the chat stays in it and on disk)
             raise SecretStoreUnavailable("the saved chats couldn't be opened this run - not deleting one")
@@ -202,6 +204,7 @@ class ChatStore:
         self._write_index([i for i in items if i.id != cid])
 
     def delete_all(self) -> int:
+        savegate.check("deleting the chats")
         items = self.index()
         if self.locked:                  # (the index can't be written: every chat stays)
             raise SecretStoreUnavailable("the saved chats couldn't be opened this run - not deleting them")
