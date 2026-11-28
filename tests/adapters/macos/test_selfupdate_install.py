@@ -1,6 +1,7 @@
 """Installing an update in place: stage, sign, swap with one backup, health phases, rollback incl. data (fake tools)."""
 from __future__ import annotations
 
+import errno
 import json
 import os
 import shutil
@@ -181,6 +182,62 @@ def test_an_unhealthy_update_rolls_back_the_app_and_the_data(w: World) -> None:
     assert w.fake_host.opens == [w.install]                                  # the running app carries on ...
     assert w.tools.events.count("acquire_lock") == 1                         # ... and holds the lock again
     assert w.tools.events.index("kill Pixel Cat.app") > w.tools.events.index("open Pixel Cat.app")
+
+
+def second_update_world(w: World) -> None:
+    w.healthy_after()
+    w.update()                                                               # installed 2.0, backup 1.0
+    w.ctx = Context(w.layout, w.install, "io.test.pixelcat", "2.0", True)
+    w.installer = install.Installer(w.ctx, w.signer, w.code, w.store, w.fake_host.host, w.failed)
+    w.fake_host.version, w.release = "3.0", Release("3.0")
+    w.fake_host.opened_at = None
+    w.fake_host.script = []
+
+
+def test_the_version_before_the_backup_is_kept_until_the_new_one_is_healthy_and_comes_back_on_a_rollback(w: World) -> None:
+    second_update_world(w)
+    prev = w.layout.previous_backup_app(w.install)
+    seen: list[bool] = []
+    w.fake_host.on_open = lambda app: seen.append(prev.exists() and marker(prev) == "1.0")
+    result = w.update(w.dmg("3.0"))                                          # 3.0 never comes up
+    assert result.status == "rolled_back" and seen[0] is True
+    assert marker(w.install) == "2.0" and marker(w.layout.backup_app(w.install)) == "1.0" and not prev.exists()
+
+
+def test_a_rollback_that_cant_put_the_old_version_back_says_so_and_clears_the_pending_file(w: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    real_move = bundle.move
+
+    def failing(src: Path, dst: Path) -> bool:
+        if src == w.layout.backup_app(w.install) and dst == w.install:
+            raise OSError(13, "Permission denied")
+        return real_move(src, dst)
+    monkeypatch.setattr(bundle, "move", failing)
+    w.fake_host.on_open = lambda app: None
+    result = w.update()
+    assert result.status == "failed" and "couldn't be put back" in result.message and str(w.layout.backup) in result.message
+    assert not w.layout.pending.exists() and w.tools.events.count("acquire_lock") == 1
+
+
+def test_the_data_is_restored_through_temporary_files(w: World) -> None:
+    w.fake_host.on_open = lambda app: ((w.data / "save.dat").write_text("CORRUPTED"),
+                                       (w.data / "chats" / "b.json").write_text("new"))[0] if len(w.fake_host.opens) == 1 else None
+    assert w.update().status == "rolled_back"
+    assert (w.data / "save.dat").read_text() == "save-v1" and sorted(p.name for p in (w.data / "chats").iterdir()) == ["a.json"]
+    assert not [p for p in w.data.iterdir() if p.name.startswith(".")]       # no temp or old folders left
+
+
+def test_a_rollback_by_copying_relaunches_the_restored_app_and_the_caller_quits(w: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    real_rename = os.rename
+
+    def rename(src: Any, dst: Any) -> None:
+        if Path(src) == w.layout.backup_app(w.install) and Path(dst) == w.install:
+            raise OSError(errno.EXDEV, "cross-device")                       # (backup on another volume)
+        real_rename(src, dst)
+    monkeypatch.setattr(os, "rename", rename)
+    w.fake_host.on_open = lambda app: None
+    result = w.update()
+    assert result.status == "relaunched" and marker(w.install) == "1.0" and w.failed.versions == ["2.0"]
+    assert w.fake_host.opens == [w.install, w.install] and "acquire_lock" not in w.tools.events
 
 
 def test_a_rollback_reclaims_the_keychain_item_before_relaunching(w: World) -> None:

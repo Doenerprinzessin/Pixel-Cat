@@ -103,7 +103,8 @@ class StartFlow:
         outcome = self.installer.commit(staged, "resign", self.ctx.version, ui, relaunch_on_rollback=False)
         if outcome.status == "healthy":
             return StartResult("exit", "")
-        return self.setup_failed(outcome.message, "rolled_back")
+        result = self.setup_failed(outcome.message, "rolled_back")
+        return StartResult("exit", "") if outcome.relaunched else result   # (the restored app runs: we quit)
 
     def setup_failed(self, why: str, kind: str) -> StartResult:
         write_json(self.layout.resign_failed, {"version": self.ctx.version, "why": why[:300], "kind": kind})

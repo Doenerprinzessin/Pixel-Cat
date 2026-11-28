@@ -1,7 +1,8 @@
 """Installing a new version (or our own re-signed copy) in place, with a health check and a rollback.
 
 Flow (see ``Installer.commit``): stage -> sign -> verify -> copy the data next to the backup -> swap (backup ->
-backup.prev, installed -> backup, staged -> installed, then delete backup.prev) -> pending file -> start the key
+backup.prev, installed -> backup, staged -> installed; backup.prev is deleted once the new version is healthy, a
+rollback puts it back as the backup) -> pending file -> start the key
 handoff server -> release the single-instance lock -> ``open -n`` -> wait for the new process's health phases ->
 healthy: done / unhealthy: kill it, verify the backup, move the new bundle away as ``<name>-<ver>.failed``, restore
 the backup by ``os.rename`` and the data copy, reclaim the Keychain item, remember the failed version, relaunch
@@ -123,6 +124,7 @@ class Host:
 class Outcome:
     status: Literal["healthy", "rolled_back", "failed"]
     message: str = ""
+    relaunched: bool = False        # "rolled_back" and the restored app was started again: the caller must quit
 
 
 class SwapFailed(OSError):
@@ -243,18 +245,29 @@ class Installer:
         data = self.layout.data
         for name in DATA_FILES:
             if name in manifest.get("files", []):
-                shutil.copy2(source / name, data / name)
+                tmp = data / f".{name}.restore"
+                shutil.copy2(source / name, tmp)
+                os.replace(tmp, data / name)                # (never a half-written file)
             else:
                 (data / name).unlink(missing_ok=True)       # the new version made it: it wasn't there before
         for name in DATA_DIRS:
-            shutil.rmtree(data / name, ignore_errors=True)
             if name in manifest.get("dirs", []):
-                shutil.copytree(source / name, data / name, symlinks=True)
+                tmp, old = data / f".{name}.restore", data / f".{name}.old"
+                shutil.rmtree(tmp, ignore_errors=True)
+                shutil.copytree(source / name, tmp, symlinks=True)
+                shutil.rmtree(old, ignore_errors=True)
+                if (data / name).exists():
+                    os.rename(data / name, old)
+                os.rename(tmp, data / name)
+                shutil.rmtree(old, ignore_errors=True)
+            else:
+                shutil.rmtree(data / name, ignore_errors=True)
 
     # ------------------------------------------------------------------ the swap
     def swap(self, staged: Path) -> None:
-        """backup -> backup.prev, installed -> backup, staged -> installed; backup.prev is deleted at the end.
-        Raises SwapFailed with everything put back."""
+        """backup -> backup.prev, installed -> backup, staged -> installed.  backup.prev stays until the new version
+        is healthy (:meth:`commit`; a rollback makes it the backup again).  Raises SwapFailed with everything put
+        back."""
         backup, prev = self.layout.backup_app(self.install), self.layout.previous_backup_app(self.install)
         self.layout.backup.mkdir(parents=True, exist_ok=True)
         step = "making room for the backup"
@@ -273,7 +286,6 @@ class Installer:
                 if prev.exists() and not backup.exists():
                     os.rename(prev, backup)
             raise SwapFailed(exc.errno, f"{step}: {exc.strerror or exc}") from exc
-        bundle.remove(prev)
 
     # ------------------------------------------------------------------ the whole commit
     def commit(self, staged: Path, kind: Literal["update", "resign"], to_version: str,
@@ -315,6 +327,7 @@ class Installer:
         if verdict.healthy:
             if server is not None:
                 server.stop()
+            bundle.remove(layout.previous_backup_app(install))
             self.cleanup_staging()
             return Outcome("healthy")
         log.warning("the new version isn't healthy: %s", verdict.reason)
@@ -324,7 +337,7 @@ class Installer:
     def rollback(self, kind: str, version: str, reason: str, server: handoff.Server | None,
                  relaunch: bool) -> Outcome:
         layout, install = self.layout, self.install
-        backup = layout.backup_app(install)
+        backup, prev = layout.backup_app(install), layout.previous_backup_app(install)
         self.host.kill_app(install)
         try:
             if server is not None:
@@ -339,19 +352,32 @@ class Installer:
             shutil.rmtree(layout.failed, ignore_errors=True)
             layout.failed.mkdir(parents=True, exist_ok=True)
             bundle.move(install, layout.failed_app(install, version))
-            bundle.move(backup, install)                   # os.rename: the same files that were running
-            self.restore_data()
+            renamed = bundle.move(backup, install)         # os.rename: the same files that were running
+            if prev.exists() and not backup.exists():
+                os.rename(prev, backup)                    # one backup again: the version before the old one
         except OSError as exc:
             self.host.acquire_lock()
-            return Outcome("failed", f"The new version didn't start and the old one couldn't be put back ({exc}). "
-                                     "Download Pixel Cat again from its web page.")
+            layout.pending.unlink(missing_ok=True)
+            where = f" Its copy is in {backup.parent}." if backup.exists() else ""
+            return Outcome("failed", f"The new version didn't start and the old one couldn't be put back ({exc})."
+                                     f"{where} Download Pixel Cat again from its web page.")
+        note = ""
+        try:
+            self.restore_data()
+        except OSError as exc:
+            log.warning("couldn't restore the data after the rollback", exc_info=True)
+            note = f" Your data couldn't be fully restored ({exc}); a copy is in {layout.backup_data}."
         if kind == "update":
             self.failed.remember(version)
             self._reclaim_key()
         layout.pending.unlink(missing_ok=True)
         layout.health.unlink(missing_ok=True)
         self.cleanup_staging()
-        message = f"Version {version} didn't start properly ({reason}), so Pixel Cat went back to the old version."
+        message = f"Version {version} didn't start properly ({reason}), so Pixel Cat went back to the old version." \
+            + note
+        # The running process carries on only if the restore was a rename (its files are the ones back in place).
+        # A copy (another volume) leaves it with deleted files: then the restored app is started and this one quits.
+        relaunch = relaunch or not renamed
         if relaunch:
             try:
                 self.host.open_app(install)
@@ -360,7 +386,7 @@ class Installer:
                 return Outcome("failed", f"{message} It couldn't be started again ({exc}): please open it yourself.")
         else:
             self.host.acquire_lock()
-        return Outcome("rolled_back", message)
+        return Outcome("rolled_back", message, relaunched=relaunch)
 
     def _reclaim_key(self) -> None:
         """The new version may have re-written the Keychain item: write it again as the old version (which is
@@ -392,4 +418,6 @@ class Installer:
         outcome = self.commit(staged, "update", release.version, ui, RELAUNCH_AFTER_ROLLBACK)
         if outcome.status == "healthy":
             return InstallResult("relaunched", f"Pixel Cat is now version {release.version}.")
+        if outcome.status == "rolled_back" and outcome.relaunched:
+            return InstallResult("relaunched", outcome.message)      # the restored app runs: the caller quits
         return InstallResult("rolled_back" if outcome.status == "rolled_back" else "failed", outcome.message)

@@ -147,6 +147,7 @@ class MacSelfUpdate:
             if flow.adopted is not None:
                 installer.layout.pending.unlink(missing_ok=True)
                 installer.cleanup_staging()
+                bundle.remove(installer.layout.previous_backup_app(installer.install))   # (a leftover of the update)
                 flow.adopted = None
             signer.seal_password()
         except Exception:  # noqa: BLE001

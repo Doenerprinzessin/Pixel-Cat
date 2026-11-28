@@ -124,11 +124,12 @@ def strip_quarantine(path: Path) -> None:
     _run([XATTR, "-dr", "com.apple.quarantine", str(path)], 120, "removing the quarantine flag")
 
 
-def move(src: Path, dst: Path) -> None:
-    """``os.rename``; across volumes (EXDEV) a ditto and a delete.  Raises OSError."""
+def move(src: Path, dst: Path) -> bool:
+    """``os.rename``; across volumes (EXDEV) a ditto and a delete.  True if it was a rename (a running process
+    keeps its files), False if the bundle was copied.  Raises OSError."""
     try:
         os.rename(src, dst)
-        return
+        return True
     except OSError as exc:
         if exc.errno != errno.EXDEV:
             raise
@@ -138,6 +139,7 @@ def move(src: Path, dst: Path) -> None:
         shutil.rmtree(dst, ignore_errors=True)
         raise OSError(errno.EIO, str(exc), str(dst)) from exc
     shutil.rmtree(src)
+    return False
 
 
 def remove(path: Path) -> None:
