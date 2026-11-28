@@ -74,8 +74,11 @@ def run(argv: list[str], timeout: float, input: str | None = None,
     ``env`` adds variables to the environment (for secrets a program reads from ``env:NAME``, never argv);
     without ``input`` the program's stdin is closed."""
     full = {**os.environ, **env} if env else None
-    return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, input=input, check=False,
-                          close_fds=True, env=full, stdin=None if input is not None else subprocess.DEVNULL)
+    # (UTF-8, not the locale's: an app started by LaunchServices may have the C locale, and hdiutil & co. print
+    # non-ASCII text)
+    return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          timeout=timeout, input=input, check=False, close_fds=True, env=full,
+                          stdin=None if input is not None else subprocess.DEVNULL)
 
 
 def spawn(argv: list[str], cwd: str | None = None) -> subprocess.Popen[bytes]:

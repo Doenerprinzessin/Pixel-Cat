@@ -90,7 +90,13 @@ def detach(mountpoint: Path) -> None:
 
 @contextlib.contextmanager
 def mounted(dmg: Path, mountpoint: Path) -> Iterator[Path]:
-    attach(dmg, mountpoint)
+    try:
+        attach(dmg, mountpoint)
+    except BundleError:
+        if os.path.ismount(mountpoint):         # it did mount, but hdiutil's answer was lost or came too late
+            with contextlib.suppress(BundleError):
+                detach(mountpoint)
+        raise
     try:
         yield mountpoint
     finally:

@@ -178,10 +178,9 @@ def test_an_unhealthy_update_rolls_back_the_app_and_the_data(w: World) -> None:
     assert [p.name for p in failed] == ["Pixel Cat-2.0.failed"] and marker(failed[0]) == "2.0"
     assert w.failed.versions == ["2.0"]
     assert not w.layout.pending.exists()
-    assert w.fake_host.opens == [w.install, w.install]                      # the restored app was relaunched
-    assert "acquire_lock" not in w.tools.events                              # (the relaunched one takes the lock)
-    assert w.tools.events.index("kill Pixel Cat.app") < w.tools.events.index("open Pixel Cat.app", 
-        w.tools.events.index("kill Pixel Cat.app"))
+    assert w.fake_host.opens == [w.install]                                  # the running app carries on ...
+    assert w.tools.events.count("acquire_lock") == 1                         # ... and holds the lock again
+    assert w.tools.events.index("kill Pixel Cat.app") > w.tools.events.index("open Pixel Cat.app")
 
 
 def test_a_rollback_reclaims_the_keychain_item_before_relaunching(w: World) -> None:
@@ -196,6 +195,10 @@ def test_only_the_newest_failed_bundle_is_kept(w: World) -> None:
     assert [p.name for p in w.layout.failed.iterdir()] == ["Pixel Cat-2.0.failed"]
 
 
+def test_the_default_after_a_rollback_is_to_carry_on() -> None:
+    assert install.RELAUNCH_AFTER_ROLLBACK is False
+
+
 def test_the_backup_is_verified_before_anything_is_restored(w: World) -> None:
     w.fake_host.on_open = lambda app: w.code.invalid.add(str(w.layout.backup_app(w.install)))
     result = w.update()
@@ -207,17 +210,24 @@ def test_the_backup_is_verified_before_anything_is_restored(w: World) -> None:
 
 def test_a_new_version_that_cant_even_be_started_is_rolled_back(w: World) -> None:
     w.fake_host.open_error = bundle.BundleError("couldn't start")
-    w.fake_host.on_open = lambda app: None
     result = w.update()
-    assert result.status == "failed"                                         # the restored app can't start either
+    assert result.status == "rolled_back" and marker(w.install) == "1.0" and w.failed.versions == ["2.0"]
+
+
+def test_a_restored_app_that_cant_be_relaunched_says_so(w: World) -> None:
+    w.fake_host.open_error = bundle.BundleError("couldn't start")
+    staged = w.installer.stage_from_dmg(w.dmg(), "2.0", w.ui)
+    outcome = w.installer.commit(staged, "update", "2.0", w.ui, relaunch_on_rollback=True)
+    assert outcome.status == "failed" and "open it yourself" in outcome.message
     assert marker(w.install) == "1.0" and "acquire_lock" in w.tools.events
 
 
-def test_a_rollback_without_relaunch_gives_the_lock_back(w: World) -> None:
+def test_a_rollback_can_relaunch_the_restored_app_instead(w: World) -> None:
+    w.fake_host.on_open = lambda app: None
     staged = w.installer.stage_from_dmg(w.dmg(), "2.0", w.ui)
-    outcome = w.installer.commit(staged, "update", "2.0", w.ui, relaunch_on_rollback=False)
-    assert outcome.status == "rolled_back" and w.tools.events.count("acquire_lock") == 1
-    assert w.fake_host.opens == [w.install]
+    outcome = w.installer.commit(staged, "update", "2.0", w.ui, relaunch_on_rollback=True)
+    assert outcome.status == "rolled_back" and "acquire_lock" not in w.tools.events      # the new instance locks
+    assert w.fake_host.opens == [w.install, w.install]
 
 
 def test_an_update_for_another_app_is_refused_before_anything_changes(w: World) -> None:

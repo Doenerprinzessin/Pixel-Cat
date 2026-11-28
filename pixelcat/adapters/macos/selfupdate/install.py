@@ -5,7 +5,7 @@ backup.prev, installed -> backup, staged -> installed, then delete backup.prev) 
 handoff server -> release the single-instance lock -> ``open -n`` -> wait for the new process's health phases ->
 healthy: done / unhealthy: kill it, verify the backup, move the new bundle away as ``<name>-<ver>.failed``, restore
 the backup by ``os.rename`` and the data copy, reclaim the Keychain item, remember the failed version, relaunch
-the restored app (``open -n``).  Backups and failed bundles have no ``.app`` extension (LaunchServices ignores
+the restored app (``open -n``, see ``RELAUNCH_AFTER_ROLLBACK``).  Backups and failed bundles have no ``.app`` extension (LaunchServices ignores
 them); staging is under ``staging.noindex``.  Exactly one backup (the previous version) and one failed bundle.
 """
 from __future__ import annotations
@@ -37,6 +37,10 @@ DATA_DIRS = ("chats",)
 OPEN = "/usr/bin/open"
 PS = "/bin/ps"
 MANIFEST = "manifest.json"
+# After a rollback the restored app is NOT started again: the running process carries on (the restore is a rename,
+# so its files are the ones back in place) and the instance lock is ours again.  Set True if the core quits after
+# a "rolled_back" result: then the restored app is relaunched (``open -n``) with the lock released.
+RELAUNCH_AFTER_ROLLBACK = False
 
 
 class FailedVersions(Protocol):
@@ -259,7 +263,7 @@ class Installer:
 
     # ------------------------------------------------------------------ the whole commit
     def commit(self, staged: Path, kind: Literal["update", "resign"], to_version: str,
-               ui: ProgressUI, relaunch_on_rollback: bool = True) -> Outcome:
+               ui: ProgressUI, relaunch_on_rollback: bool = RELAUNCH_AFTER_ROLLBACK) -> Outcome:
         """Swap ``staged`` in and start it.  Healthy: the caller quits.  Rolled back: the restored app was
         relaunched (``relaunch_on_rollback``) and the caller quits, or the caller carries on (it runs the restored
         bundle's inodes) and the lock is ours again.  Failed before the swap: nothing changed."""
@@ -371,7 +375,7 @@ class Installer:
         except (SigningError, bundle.BundleError, OSError) as exc:
             self.cleanup_staging()
             return InstallResult("failed", f"The update couldn't be prepared: {exc}")
-        outcome = self.commit(staged, "update", release.version, ui)
+        outcome = self.commit(staged, "update", release.version, ui, RELAUNCH_AFTER_ROLLBACK)
         if outcome.status == "healthy":
             return InstallResult("relaunched", f"Pixel Cat is now version {release.version}.")
         return InstallResult("rolled_back" if outcome.status == "rolled_back" else "failed", outcome.message)
