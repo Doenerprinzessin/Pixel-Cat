@@ -14,6 +14,7 @@ from .desktop import (AccessibilityPort, AppsPort, CapturePort, ClipboardBackup,
 from .llm import (BrowserSignIn, ChatEvents, ChatJob, ChatRequest, CliSignIn, Conversation, DeviceSignIn,
                   ModelProvider, ProviderInfo)
 from .storage import AutostartPort, InstallerPort, KnownFolders, SaveMarks, SecretStore
+from .updates import NO_UPDATES, NoUpdates, ProgressUI, SelfUpdatePort, StartUI
 
 
 @dataclass(frozen=True)
@@ -36,13 +37,14 @@ class Platform:
     autostart: AutostartPort
     save_marks: SaveMarks
     installer: InstallerPort
-    profile: Profile = WINDOWS          # the platform's words and shortcuts (last: it has a default)
+    profile: Profile = WINDOWS          # the platform's words and shortcuts (it has a default)
+    updates: SelfUpdatePort = NO_UPDATES    # self-update and uninstall of a bundled app (default: none)
 
 
 __all__ = [
     "AccessibilityPort", "AppsPort", "AutostartPort", "BrowserSignIn", "CapturePort", "ChatEvents", "ChatJob",
     "ChatRequest", "CliSignIn", "ClipboardBackup", "ClipboardPort", "Conversation", "DeviceSignIn", "DisplayPort",
-    "EscapeWatcher", "InputPort", "InstallerPort", "Keys", "KnownFolders", "ModelProvider", "NotificationFeed",
-    "NotificationPort", "Platform", "ProcessPort", "ProviderInfo", "Rect", "SaveMarks", "SecretStore", "SystemPort",
-    "WindowPort",
+    "EscapeWatcher", "InputPort", "InstallerPort", "Keys", "KnownFolders", "ModelProvider", "NO_UPDATES", "NoUpdates",
+    "NotificationFeed", "NotificationPort", "Platform", "ProcessPort", "ProgressUI", "ProviderInfo", "Rect",
+    "SaveMarks", "SecretStore", "SelfUpdatePort", "StartUI", "SystemPort", "WindowPort",
 ]

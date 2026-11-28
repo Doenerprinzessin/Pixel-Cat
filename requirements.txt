@@ -12,5 +12,8 @@ pyobjc-framework-ApplicationServices>=10,<14; sys_platform == "darwin"
 pyobjc-framework-Security>=10,<14; sys_platform == "darwin"
 pyobjc-framework-ScreenCaptureKit>=10,<14; sys_platform == "darwin"
 
+# macOS only: Ed25519 verification of the signed self-update (pixelcat/updates/signature.py, imported lazily)
+cryptography>=44; sys_platform == "darwin"
+
 # Build (only needed to produce the .exe)
 pyinstaller>=6.3
