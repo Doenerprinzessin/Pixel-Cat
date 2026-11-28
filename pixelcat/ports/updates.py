@@ -59,7 +59,7 @@ class NoUpdates:
         return InstallResult("failed", self.blocked_reason() or "")
 
     def uninstall(self, keep_progress_to: Path | None) -> UninstallResult:
-        return UninstallResult(False, self.blocked_reason() or "")
+        return UninstallResult(False, self.blocked_reason() or "", nothing_done=True)
 
 
 NO_UPDATES: SelfUpdatePort = NoUpdates()

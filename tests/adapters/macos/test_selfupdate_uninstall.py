@@ -76,12 +76,30 @@ def test_without_delete_data_the_data_the_signing_key_and_the_item_stay(s: Setup
 
 
 def test_a_failing_step_is_reported_and_the_rest_still_runs(s: Setup) -> None:
+    def boom() -> None:
+        raise OSError("the Keychain said no")
+    s.store.delete_key = boom                                                # type: ignore[method-assign]
+    result = s.uninstaller.run(None)
+    assert not result.ok and not result.nothing_done and "deleting the Keychain item" in result.message
+    assert "trash" in s.events and not s.data.exists()
+
+
+def test_autostart_that_wont_turn_off_changes_nothing(s: Setup) -> None:
     def boom() -> bool:
         raise OSError("launchctl said no")
     s.uninstaller.autostart_off = boom
     result = s.uninstaller.run(None)
-    assert not result.ok and "turning off start at login" in result.message
-    assert "trash" in s.events and not s.data.exists()
+    assert not result.ok and result.nothing_done and "turning off start at login" in result.message
+    assert s.data.exists() and s.app.exists()
+
+
+@pytest.mark.parametrize("tool", ["tccutil", "lsregister"])
+def test_a_failure_before_the_first_deletion_changes_nothing(s: Setup, tool: str) -> None:
+    s.tools.fail[tool] = 1
+    result = s.uninstaller.run(None)
+    assert not result.ok and result.nothing_done
+    assert s.data.exists() and s.app.exists() and s.marks.exists()
+    assert "delete keychain item" not in s.events and "trash" not in s.events
 
 
 def test_a_source_run_has_no_app_to_trash(s: Setup) -> None:

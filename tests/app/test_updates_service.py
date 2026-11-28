@@ -299,11 +299,18 @@ def test_uninstall_stops_when_the_progress_file_isnt_written(rig) -> None:  # ty
     assert rig.port.calls == [] and not savegate.paused() and len(rig.dialogs.infos) == 2
 
 
-def test_a_failed_uninstall_resumes_saves_and_stays_running(rig) -> None:  # type: ignore[no-untyped-def]
-    rig.port.uninstall_result = UninstallResult(False, "The Keychain item couldn't be removed.")
+def test_an_uninstall_that_changed_nothing_resumes_saves_and_stays_running(rig) -> None:  # type: ignore[no-untyped-def]
+    rig.port.uninstall_result = UninstallResult(False, "Couldn't reset the permissions.", nothing_done=True)
     rig.service.uninstall()
     rig.qtbot.waitUntil(lambda: bool(rig.dialogs.infos), timeout=5000)
-    assert rig.dialogs.infos == ["The Keychain item couldn't be removed."] and rig.exit_codes == [] and not savegate.paused()
+    assert rig.dialogs.infos == ["Couldn't reset the permissions."] and rig.exit_codes == [] and not savegate.paused()
+
+
+def test_an_uninstall_that_failed_part_way_never_saves_again(rig) -> None:  # type: ignore[no-untyped-def]
+    rig.port.uninstall_result = UninstallResult(False, "The Keychain item couldn't be removed.")
+    rig.service.uninstall()
+    rig.qtbot.waitUntil(lambda: rig.exit_codes == [0], timeout=5000)
+    assert rig.dialogs.infos == ["The Keychain item couldn't be removed."] and savegate.paused()
 
 
 # ---------------------------------------------------------------- the paused saves

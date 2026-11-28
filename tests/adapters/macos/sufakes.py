@@ -145,12 +145,14 @@ class FakeTools:
 
     def _lsregister(self, argv: list[str], input: str | None, env: Any) -> tuple[int, str, str]:
         self.events.append("lsregister -u " + Path(argv[-1]).name)
-        return 0, "", ""
+        rc = self.fail.get("lsregister", 0)
+        return rc, "", "lsregister failed" if rc else ""
 
     def _tccutil(self, argv: list[str], input: str | None, env: Any) -> tuple[int, str, str]:
         self.events.append("tccutil " + " ".join(argv[1:]))
         self.on_tccutil()
-        return 0, "", ""
+        rc = self.fail.get("tccutil", 0)
+        return rc, "", "tccutil failed" if rc else ""
 
     def _open(self, argv: list[str], input: str | None, env: Any) -> tuple[int, str, str]:
         self.events.append("open " + Path(argv[-1]).name)

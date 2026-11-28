@@ -465,11 +465,20 @@ class UpdateService(QObject):
 
     def _uninstalled(self, result: Any) -> None:
         self.installing = False
-        if isinstance(result, BaseException) or not getattr(result, "ok", False):
-            log.error("uninstall failed: %s", result)
+        message = getattr(result, "message", "") or "Pixel Cat couldn't be uninstalled completely."
+        if not isinstance(result, BaseException) and not getattr(result, "ok", False) \
+                and getattr(result, "nothing_done", False):
+            log.error("uninstall failed before it changed anything: %s", result)
             savegate.resume()
-            self.dialogs.info(getattr(result, "message", "") or "Pixel Cat couldn't be uninstalled completely.")
+            self.dialogs.info(message)
             return
-        log.info("uninstalled")
+        # Once the port has started removing things nothing may be written again (a save would bring the data folder
+        # and the Keychain item back): say what happened and end the process.
+        if isinstance(result, BaseException) or not getattr(result, "ok", False):
+            log.error("uninstall failed part-way: %s", result)
+            self.dialogs.info(message if not isinstance(result, BaseException) else
+                              "Pixel Cat couldn't be uninstalled completely. It will close now.")
+        else:
+            log.info("uninstalled")
         logging.shutdown()
         self._hard_exit(0)

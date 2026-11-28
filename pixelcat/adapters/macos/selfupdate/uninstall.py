@@ -4,7 +4,9 @@ autostart off -> ``tccutil reset All <bundle id>`` (while the app is still there
 LaunchServices) -> ``lsregister -u`` -> repair the keychain search list -> delete the Keychain item, the signing
 keychain, the update folders and the data folder, and the protected-save marks -> move the app to the Bin.
 Without ``delete_data`` (``--uninstall --quiet``) the data folder, its signing keychain and the Keychain item stay,
-like the Windows uninstaller's.  A step that fails is reported and the rest still runs.
+like the Windows uninstaller's.  The steps before the first deletion (autostart, permissions, LaunchServices) must
+work: if one fails nothing has been changed and the app carries on (``nothing_done``); after that a step that fails
+is reported and the rest still runs.
 """
 from __future__ import annotations
 
@@ -50,7 +52,10 @@ class Uninstaller:
         step("turning off start at login", self.autostart_off)
         step("resetting the permissions", self.reset_permissions)
         if ctx.bundle is not None:
-            bundle.unregister(ctx.bundle)
+            step("unregistering the app", lambda: bundle.unregister(ctx.bundle, strict=True))
+        if problems:
+            return UninstallResult(False, "Pixel Cat wasn't uninstalled; these steps failed: " + "; ".join(problems),
+                                   nothing_done=True)
         step("repairing the keychain list", self.signer.repair_search_list)
         if delete_data:
             step("deleting the Keychain item", self.store.delete_key)

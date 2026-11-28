@@ -113,6 +113,7 @@ class InstallResult:
 class UninstallResult:
     ok: bool
     message: str = ""
+    nothing_done: bool = False   # it failed before any step that can't be undone: the app may carry on as it was
 
 
 def check_url(value: object, what: str, allow_http_localhost: bool) -> str:

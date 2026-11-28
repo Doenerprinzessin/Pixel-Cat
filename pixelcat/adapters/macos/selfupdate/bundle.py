@@ -147,10 +147,14 @@ def remove(path: Path) -> None:
         path.unlink(missing_ok=True)
 
 
-def unregister(path: Path) -> None:
-    """Forget a bundle in LaunchServices (a staged or backed-up copy must not stay registered)."""
-    with contextlib.suppress(BundleError):
+def unregister(path: Path, strict: bool = False) -> None:
+    """Forget a bundle in LaunchServices (a staged or backed-up copy must not stay registered).  ``strict``: raise
+    BundleError if it didn't work."""
+    try:
         _run([LSREGISTER, "-u", str(path)], 30, "unregistering the app")
+    except BundleError:
+        if strict:
+            raise
 
 
 # ------------------------------------------------------------------ this copy
