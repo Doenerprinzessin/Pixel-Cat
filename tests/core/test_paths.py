@@ -19,6 +19,15 @@ def test_data_dir_is_appdata_pixelcat_and_created(isolated_dirs: Path) -> None:
     assert d.is_dir()
 
 
+def test_a_dev_build_keeps_its_data_in_pixelcat_dev(isolated_dirs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from pixelcat.updates import buildinfo
+
+    monkeypatch.setattr(buildinfo, "_cache", {"channel": "dev"})
+    assert paths.data_dir() == Path(os.environ["APPDATA"]) / "PixelCat Dev"
+    monkeypatch.setattr(buildinfo, "_cache", {"channel": "release"})
+    assert paths.data_dir() == Path(os.environ["APPDATA"]) / "PixelCat"
+
+
 @pytest.mark.parametrize("os_name, base", [("win32", ("AppData", "Roaming")), ("linux", ("AppData", "Roaming")),
                                            ("darwin", ("Library", "Application Support"))])
 def test_data_dir_without_appdata_falls_back_to_home(monkeypatch: pytest.MonkeyPatch, os_name: str,

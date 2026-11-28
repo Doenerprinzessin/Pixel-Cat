@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .domain.folders import KNOWN_FOLDERS
+from .updates import buildinfo
 
 if TYPE_CHECKING:
     from .ports import KnownFolders
@@ -39,9 +40,10 @@ def _default_base() -> Path:
 
 
 def data_dir() -> Path:
-    """``%APPDATA%/PixelCat`` (macOS: ``~/Library/Application Support/PixelCat``) - created on demand."""
+    """``%APPDATA%/PixelCat`` (macOS: ``~/Library/Application Support/PixelCat``) - created on demand.
+    A dev build of the macOS bundle uses ``PixelCat Dev`` so it never touches a real install's data."""
     base = os.environ.get("APPDATA") or str(_default_base())
-    path = Path(base) / "PixelCat"
+    path = Path(base) / f"PixelCat{buildinfo.app_suffix()}"
     path.mkdir(parents=True, exist_ok=True)
     return path
 
