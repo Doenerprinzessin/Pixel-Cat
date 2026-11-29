@@ -27,7 +27,7 @@ Pixel Cat for Mac needs an Apple Silicon Mac (M1 or newer) with macOS 14 or newe
 ### Install
 
 1. Download `PixelCat-<version>-arm64.dmg` from the [Releases page](https://github.com/worstDevWW/Pixel-Cat/releases).
-2. Open the dmg and drag **Pixel Cat** onto **Applications**. Then eject the dmg. Always open Pixel Cat from the Applications folder, not from the dmg.
+2. Open the dmg and drag **Pixel Cat** onto **Applications**. Pixel Cat closes the dmg window by itself the first time it starts. Always open Pixel Cat from the Applications folder, not from the dmg.
 3. Double-click Pixel Cat in Applications. macOS shows **"Pixel Cat" Not Opened** ("Apple could not verify … is free of malware"). Click **Done**. This is normal, see "Why this dialog?" below.
 4. Open **System Settings › Privacy & Security** and scroll down to **Security**. Next to the Pixel Cat message, click **Open Anyway**. Confirm with Touch ID or your password, then click **Open**. You only do this once.
 

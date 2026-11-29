@@ -306,3 +306,27 @@ def test_the_data_key_is_handed_over_and_re_written_in_a_throwaway_keychain(tmp_
         subprocess.run([SECURITY, "delete-keychain", str(kc)], capture_output=True, timeout=60)
     assert not kc.exists()
     assert _objc.run is not None
+
+
+def test_an_attached_image_with_our_app_is_ejected_and_forgotten(tmp_path: Path) -> None:
+    from pixelcat.adapters.macos.selfupdate import eject
+
+    src = tmp_path / "src"
+    src.mkdir()
+    tiny_app(src, "1.0")
+    volname = f"PixelCatEject{os.getpid()}"
+    dmg = tmp_path / "eject.dmg"
+    subprocess.run(["/usr/bin/hdiutil", "create", "-quiet", "-srcfolder", str(src), "-format", "UDZO", "-volname",
+                    volname, str(dmg)], check=True, timeout=300)
+    out = subprocess.run(["/usr/bin/hdiutil", "attach", "-nobrowse", "-plist", str(dmg)], check=True,
+                         capture_output=True, timeout=120).stdout
+    mount = next(Path(e["mount-point"]) for e in plistlib.loads(out)["system-entities"] if e.get("mount-point"))
+    try:
+        assert mount in bundle.attached_mounts()
+        eject.eject_install_images(Context(Layout(tmp_path / "data"), None, BUNDLE_ID, "1.0", True))
+        assert not mount.exists() and mount not in bundle.attached_mounts()
+        assert not [p for p in bundle.registered_paths(BUNDLE_ID) if str(p).startswith("/Volumes/")]
+    finally:
+        if mount.exists():
+            subprocess.run(["/usr/bin/hdiutil", "detach", "-force", str(mount)], capture_output=True, timeout=60)
+        subprocess.run([bundle.LSREGISTER, "-u", str(mount / "Pixel Cat Live.app")], capture_output=True, timeout=30)

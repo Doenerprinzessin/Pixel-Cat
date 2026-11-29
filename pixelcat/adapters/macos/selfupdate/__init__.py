@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import os
 import platform as _platform
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -17,7 +18,7 @@ from typing import Any
 from ....domain.updates import InstallResult, Release, StartResult, UninstallResult
 from ....ports.updates import ProgressUI, StartUI
 from .. import keychain
-from . import bundle, codesig, health
+from . import bundle, codesig, eject, health
 from .firstrun import StartFlow
 from .install import Host, Installer
 from .layout import Context, Layout
@@ -27,6 +28,10 @@ from .uninstall import Uninstaller
 log = logging.getLogger(__name__)
 
 NOT_SUPPORTED = "This build can't update itself."
+
+
+def _in_thread(job: Callable[[], None]) -> None:
+    threading.Thread(target=job, name="eject-install-image", daemon=True).start()
 
 
 class Keys:
@@ -61,7 +66,8 @@ class MacSelfUpdate:
     def __init__(self, store: Any, release_lock: Callable[[], None] | None = None,
                  acquire_lock: Callable[[], bool] | None = None, autostart_off: Callable[[], bool] | None = None,
                  marks_file: Callable[[], Path] | None = None, host: Host | None = None,
-                 ctx: Context | None = None, code: codesig.CodeSigning | None = None) -> None:
+                 ctx: Context | None = None, code: codesig.CodeSigning | None = None,
+                 background: Callable[[Callable[[], None]], None] | None = None) -> None:
         self._store = store if hasattr(store, "export_key") else Keys(store)
         self._code = code
         self._release, self._acquire = release_lock, acquire_lock
@@ -69,6 +75,7 @@ class MacSelfUpdate:
         self._marks_file = marks_file
         self._host = host
         self._ctx: Context | None = ctx
+        self._background = background or _in_thread
         self._parts: tuple[Signer, codesig.CodeSigning, Installer, health.Health, StartFlow] | None = None
 
     # ------------------------------------------------------------------ what this copy is
@@ -152,6 +159,17 @@ class MacSelfUpdate:
             signer.seal_password()
         except Exception:  # noqa: BLE001
             log.exception("finishing the start failed")
+        self._eject_install_image()
+
+    def _eject_install_image(self) -> None:
+        """Close the dmg the app was dragged out of (off the start's path)."""
+        ctx = self._context
+        if ctx.bundle is None or not bundle.in_install_location(ctx.bundle, ctx.dev):
+            return
+        try:
+            self._background(lambda: eject.eject_install_images(ctx))
+        except Exception:  # noqa: BLE001
+            log.exception("couldn't start ejecting the install disk image")
 
     def user_wait(self, waiting: bool) -> None:
         if self.supported() and self._parts is not None:

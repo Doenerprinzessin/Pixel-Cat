@@ -88,6 +88,26 @@ def detach(mountpoint: Path) -> None:
         _run([HDIUTIL, "detach", "-force", str(mountpoint)], 60, "unmounting the disk image")
 
 
+def attached_mounts() -> list[Path]:
+    """The mount points of every attached disk image (``hdiutil info -plist``)."""
+    try:
+        info = plistlib.loads(_run([HDIUTIL, "info", "-plist"], 30, "listing the disk images").encode("utf-8"))
+    except ValueError as exc:
+        raise BundleError("the list of disk images is unreadable") from exc
+    mounts: list[Path] = []
+    for image in info.get("images", []) if isinstance(info, dict) else []:
+        for entity in image.get("system-entities", []) if isinstance(image, dict) else []:
+            point = entity.get("mount-point") if isinstance(entity, dict) else None
+            if isinstance(point, str) and point:
+                mounts.append(Path(point))
+    return mounts
+
+
+def detach_idle(mountpoint: Path) -> None:
+    """Eject a disk image, never with force: if something still uses it, BundleError and it stays."""
+    _run([HDIUTIL, "detach", str(mountpoint)], 60, "unmounting the disk image")
+
+
 @contextlib.contextmanager
 def mounted(dmg: Path, mountpoint: Path) -> Iterator[Path]:
     try:
@@ -157,6 +177,17 @@ def unregister(path: Path, strict: bool = False) -> None:
     except BundleError:
         if strict:
             raise
+
+
+def registered_paths(bundle_id: str) -> list[Path]:
+    """Where LaunchServices knows an app with this bundle id (empty if it can't be asked)."""
+    try:
+        workspace = _objc.AK.NSWorkspace.sharedWorkspace()
+        urls = workspace.URLsForApplicationsWithBundleIdentifier_(bundle_id) or []
+        return [Path(str(url.path())) for url in urls]
+    except Exception:  # noqa: BLE001 - pyobjc missing or the call unavailable on this macOS
+        log.debug("couldn't ask LaunchServices for %s", bundle_id, exc_info=True)
+        return []
 
 
 # ------------------------------------------------------------------ this copy

@@ -28,7 +28,8 @@ def w(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
 
 def selfupdate(w: World, own: str = OWN) -> MacSelfUpdate:
     w.code.own = own
-    return MacSelfUpdate(w.store, ctx=w.ctx, code=w.code, host=w.fake_host.host)
+    return MacSelfUpdate(w.store, ctx=w.ctx, code=w.code, host=w.fake_host.host,
+                      background=lambda job: None)
 
 
 def pending(w: World, kind: str = "update", socket: Path | None = None, to: str = "1.0") -> None:
