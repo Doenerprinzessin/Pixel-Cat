@@ -26,4 +26,4 @@ Pixel Cat: Python 3.13 + PySide6 desktop pet with an AI agent. Runs on Windows a
 ## Gotchas
 - Off Windows, `tests/winshim.py` fakes Win32 so modules import. A test passing on macOS says nothing about real Win32 behaviour.
 - `macos_live` tests drive the real Mac. They run only with `PIXELCAT_MACOS_LIVE=1`; don't enable them unless asked.
-- Never run anything that triggers a macOS permission or Keychain prompt (osascript/System Events, AX on other apps, CGEvent, screen capture, `security` on real items) outside an explicit user request.
+- When you run commands yourself (probing, debugging, tests), never run anything that triggers a macOS permission or Keychain prompt (osascript/System Events, AX on other apps, CGEvent, screen capture, `security` on real items) outside an explicit user request.

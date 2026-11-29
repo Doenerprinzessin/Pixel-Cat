@@ -10,6 +10,9 @@ PixelCat.spec
 setup v*/
 setup v*.zip
 
+# personal agent notes - not published
+AGENTS.local.md
+
 # test runs
 .pytest_cache/
 .coverage
