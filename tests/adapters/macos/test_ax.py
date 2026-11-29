@@ -140,6 +140,18 @@ def test_focused_element_and_text(monkeypatch):  # type: ignore[no-untyped-def]
     assert acc.focused_text() == "Dear cat,\nhello" and acc.focused_text(max_chars=4) == "Dear"
 
 
+def test_the_frontmost_apps_focus_is_read_when_the_system_wide_one_answers_nothing(monkeypatch):  # type: ignore[no-untyped-def]
+    field = Node("AXTextArea", (10, 20, 110, 220), AXValue="hello", AXTitle="Body")
+    app = _app()
+    app.attrs["AXFocusedUIElement"] = field
+    _fake_ax(monkeypatch, app)                       # (the system-wide element has no focused element)
+    front = SimpleNamespace(processIdentifier=lambda: PID)
+    monkeypatch.setattr(_objc, "AK", FakeModule(NSWorkspace=SimpleNamespace(
+        sharedWorkspace=lambda: SimpleNamespace(frontmostApplication=lambda: front))))
+    acc = ax.MacAccessibility()
+    assert acc.focused_text() == "hello" and acc.focused_element().name == "Body"   # type: ignore[union-attr]
+
+
 def test_focused_text_of_a_password_field_or_a_button_is_none(monkeypatch):  # type: ignore[no-untyped-def]
     _fake_ax(monkeypatch, _app(), focused=Node("AXTextField", AXSubrole="AXSecureTextField", AXValue="pw"))
     assert ax.MacAccessibility().focused_text() is None

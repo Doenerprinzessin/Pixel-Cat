@@ -99,6 +99,14 @@ def test_a_bundled_cat_names_itself(monkeypatch):  # type: ignore[no-untyped-def
     assert "turn on Pixel Cat, then try again." in text and "Terminal" not in text
 
 
+@pytest.mark.parametrize("kind", ["screen_recording", "accessibility", "input_monitoring"])
+def test_a_bundled_cat_tells_what_to_do_if_it_is_not_listed(kind, monkeypatch):  # type: ignore[no-untyped-def]
+    hint = "If Pixel Cat isn't in the list, click + below it and choose Pixel Cat in Applications."
+    assert hint not in permissions.message(kind)                          # (source runs keep their wording)
+    monkeypatch.setattr(permissions.sys, "frozen", True, raising=False)
+    assert permissions.message(kind).endswith(hint) == (kind != "input_monitoring")
+
+
 @pytest.mark.macos
 def test_the_real_checks_answer_without_prompting():
     # read-only preflight calls; PIXELCAT_NO_PROMPTS=1 keeps need() from asking

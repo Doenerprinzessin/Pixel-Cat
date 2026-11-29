@@ -160,8 +160,11 @@ def message(kind: str) -> str:
     who = ("Pixel Cat" if bundled() else
            "the app you started Pixel Cat from (Terminal, iTerm, VS Code ...) - or Python, if it is listed")
     then = "then quit and restart Pixel Cat" if kind == SCREEN_RECORDING else "then try again"
-    return (f"macOS hasn't allowed Pixel Cat to {_WHAT[kind]} yet. Open System Settings → Privacy & Security → "
+    text = (f"macOS hasn't allowed Pixel Cat to {_WHAT[kind]} yet. Open System Settings → Privacy & Security → "
             f"{pane_name(kind)} and turn on {who}, {then}.")
+    if bundled() and kind in (SCREEN_RECORDING, ACCESSIBILITY):
+        text += " If Pixel Cat isn't in the list, click + below it and choose Pixel Cat in Applications."
+    return text
 
 
 def need(kind: str) -> None:

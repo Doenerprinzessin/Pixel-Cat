@@ -148,6 +148,16 @@ def _set_timeout() -> None:
         log.debug("AXUIElementSetMessagingTimeout failed", exc_info=True)
 
 
+def _frontmost_pid() -> int:
+    """The pid of the frontmost app (0 if unknown)."""
+    try:
+        app = _objc.AK.NSWorkspace.sharedWorkspace().frontmostApplication()
+        return int(app.processIdentifier()) if app is not None else 0
+    except Exception:  # noqa: BLE001
+        log.debug("frontmostApplication failed", exc_info=True)
+        return 0
+
+
 def _cg_window(win: WindowId) -> tuple[int, tuple[int, int, int, int]] | None:
     """(owner pid, bounds) of a window from the window server (no permission needed)."""
     try:
@@ -255,6 +265,13 @@ class MacAccessibility:
         if not permissions.accessibility():
             return None
         _set_timeout()
+        # The frontmost app's own focus first: the system-wide element often answers nothing right after an app
+        # was brought to front (or for the apps of other users' sessions), the app itself does.
+        pid = _frontmost_pid()
+        if pid:
+            el = _attr(_objc.AX.AXUIElementCreateApplication(pid), "AXFocusedUIElement")
+            if el is not None:
+                return el
         return _attr(_objc.AX.AXUIElementCreateSystemWide(), "AXFocusedUIElement")
 
     def focused_element(self) -> Element | None:

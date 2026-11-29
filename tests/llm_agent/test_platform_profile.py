@@ -279,3 +279,16 @@ def test_a_new_window_that_cant_be_raised_still_opens(mac_ag: DesktopAgent, desk
     desk.platform.windows.answers("bring_to_front", lambda *a, **k: (_ for _ in ()).throw(NO_AX))
     assert mac_ag.wait_for_window(before, "textedit").startswith(" Its window is ready and in front")
     assert mac_ag.last_hwnd == 60
+
+
+def test_typing_without_screen_recording_is_not_reported_as_failed(cfg, hooks, mac, desk) -> None:  # type: ignore[no-untyped-def]
+    cap = QuietCapture(mac.capture)
+    tb = ToolBox(cfg, hooks.hooks(), platform=dataclasses.replace(mac, capture=cap))
+    ag = tb.agent
+    desk.platform.accessibility.answers("focused_text", lambda *a, **k: None)      # the app hides its text
+    out = ag._confirm_written("hello", TEXTEDIT, "TextEdit", "Typed", None, None)
+    assert isinstance(out, str) and out.startswith(
+        "Typed 5 characters into TextEdit, but I couldn't check it: this app doesn't let me read its text back, "
+        "and macOS doesn't let me see the screen yet (Screen Recording). Ask the user to check that the text landed "
+        "in the right place.")
+    assert cap.asked == 0                                                          # and nothing asked for it

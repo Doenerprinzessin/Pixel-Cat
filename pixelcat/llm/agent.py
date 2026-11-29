@@ -700,7 +700,14 @@ class DesktopAgent:
         msg = (f"{how} {len(text)} characters into {label}, but this app does not let me read text back. "
                "Here is a screenshot of the window now - CHECK where the text landed (e.g. in the editor, not in a "
                "chat panel or search box) before you tell the user it worked." + self.after(0.2))
-        return self._shot_output(hwnd, msg, f"{how} {len(text)} characters into {label} (checking with a screenshot)")
+        try:
+            with self._cap.quiet():     # the text is typed already: never prompt for a picture of it now
+                return self._shot_output(hwnd, msg, f"{how} {len(text)} characters into {label} (checking with a screenshot)")
+        except PermissionNeeded:
+            self._no_pictures = True
+            return (f"{how} {len(text)} characters into {label}, but I couldn't check it: this app doesn't let me "
+                    "read its text back, and macOS doesn't let me see the screen yet (Screen Recording). Ask the "
+                    "user to check that the text landed in the right place." + self.after(0.2))
 
     def _wait_for_text(self, text: str, before: str | None, max_s: float = 0.8) -> None:
         """After pasting: return as soon as the text shows up in the field (then the app has read
