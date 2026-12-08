@@ -66,7 +66,7 @@ def test_a_changed_bundle_quits_before_any_secret_is_read(w: World) -> None:
     result = selfupdate(w).prepare_start(Ui())
     assert result.action == "exit" and result.message == (
         "Pixel Cat's files were changed after installation. Download it again from "
-        "https://github.com/worstDevWW/Pixel-Cat/releases")
+        "https://github.com/Doenerprinzessin/Pixel-Cat/releases")
     assert w.store.read_hooks is None and w.tools.signed == [] and w.fake_host.opens == []
 
 

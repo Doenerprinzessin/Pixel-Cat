@@ -23,7 +23,7 @@ from .localsign import IdentityUnusable, SigningError, Signer
 
 log = logging.getLogger(__name__)
 
-RELEASES = "https://github.com/worstDevWW/Pixel-Cat/releases"
+RELEASES = "https://github.com/Doenerprinzessin/Pixel-Cat/releases"
 INTEGRITY_MESSAGE = f"Pixel Cat's files were changed after installation. Download it again from {RELEASES}"
 DRAG_MESSAGE = "Drag Pixel Cat into Applications, then open it from there."
 SETUP_FAILED = ("Pixel Cat couldn't set up its own signature ({why}). It runs as it is, but can't update itself "

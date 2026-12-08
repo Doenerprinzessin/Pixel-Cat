@@ -5,9 +5,9 @@ key can never sign a release and a release key never has to touch a test).
 """
 from __future__ import annotations
 
-# MAINTAINER: run  python tools/release/make_keys.py  once, keep the private key in the repo secret the release
-# workflow reads, and paste the printed public key here.  While this is None, release builds don't update.
-RELEASE_PUBLIC_KEY: str | None = None
+# The fork Doenerprinzessin/Pixel-Cat signs releases with this key (made with tools/release/make_keys.py; the private half
+# is only the repo secret PIXELCAT_RELEASE_SIGNING_KEY and the maintainer's backup).  None = release builds don't update.
+RELEASE_PUBLIC_KEY: str | None = "yips+amqj8l4ziPIf/hPbzhl/kqqungl6zGf3OXPbfg="
 
 # Throwaway: its private half is tests/fixtures/TEST-ONLY-update-signing-key.pem, committed on purpose.
 TEST_PUBLIC_KEY: str | None = "5d9qna/xaOrZ06SVRB56eOVl3I2VkkFyArx3lRnQQBs="

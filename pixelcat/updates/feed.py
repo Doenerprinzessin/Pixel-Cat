@@ -23,7 +23,7 @@ from .signature import SignatureError, verify_bytes, verify_file
 
 log = logging.getLogger(__name__)
 
-DEFAULT_FEED_URL = "https://github.com/worstDevWW/Pixel-Cat/releases/latest/download/feed.json"
+DEFAULT_FEED_URL = "https://github.com/Doenerprinzessin/Pixel-Cat/releases/latest/download/feed.json"
 FEED_ENV = "PIXELCAT_UPDATE_FEED"
 _TIMEOUT = (10, 30)                 # connect, read (seconds)
 _SIG_MAX = 4096

@@ -25,7 +25,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", default=DEFAULT_PATH, help=f"private key file (default {DEFAULT_PATH}); must be outside the repo")
-    ap.add_argument("--repo", default="worstDevWW/Pixel-Cat", help="GitHub repository for the gh secret command")
+    ap.add_argument("--repo", default="Doenerprinzessin/Pixel-Cat", help="GitHub repository for the gh secret command")
     args = ap.parse_args(argv)
     out = Path(args.out).expanduser().resolve()
     if out == REPO_ROOT or REPO_ROOT in out.parents:

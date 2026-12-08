@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
-DEFAULT_REPO = "worstDevWW/Pixel-Cat"
+DEFAULT_REPO = "Doenerprinzessin/Pixel-Cat"
 
 
 def build_feed(version: str, dmg: Path, notes: str, repo: str = DEFAULT_REPO, published: str | None = None) -> bytes:

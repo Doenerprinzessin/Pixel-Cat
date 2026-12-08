@@ -75,7 +75,7 @@ def test_feed_fields_and_determinism(release):
         "schema": 1, "version": "1.2.0", "published": "2026-01-02T03:04:05Z", "min_macos": "14.0"}
     assert data["notes"] == "Pixel Cat 1.2.0"
     assert asset["arch"] == "arm64" and asset["size"] == dmg.stat().st_size
-    base = "https://github.com/worstDevWW/Pixel-Cat/releases/download/v1.2.0/PixelCat-1.2.0-arm64.dmg"
+    base = "https://github.com/Doenerprinzessin/Pixel-Cat/releases/download/v1.2.0/PixelCat-1.2.0-arm64.dmg"
     assert asset["url"] == base and asset["sig_url"] == base + ".sig"
     again = make_feed.build_feed("1.2.0", dmg, "Pixel Cat 1.2.0", published="2026-01-02T03:04:05Z")
     assert again == feed.read_bytes()
