@@ -247,3 +247,11 @@ def test_set_version_rewrites_the_one_version_line(tmp_path):
 def test_set_version_finds_the_real_line():
     text = (TOOLS.parents[1] / "pixelcat" / "__init__.py").read_text(encoding="utf-8")
     assert len(set_version.LINE.findall(text)) == 1
+
+
+def test_the_exe_bundles_every_module_the_windows_adapter_loads_by_name():
+    import ast
+
+    source = (TOOLS.parents[1] / "pixelcat" / "adapters" / "windows" / "platform.py").read_text(encoding="utf-8")
+    assert "importlib.import_module" in ast.unparse(ast.parse(source))       # (still loaded by name: see build.COLLECT)
+    assert "pixelcat.adapters.windows" in win_build.COLLECT

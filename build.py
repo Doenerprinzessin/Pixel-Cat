@@ -27,6 +27,11 @@ BUILD = ROOT / "build"
 
 
 ICON_SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
+# Packages PyInstaller must take whole: their modules are imported by name at run time, so its import scan misses them.
+COLLECT = (
+    "copilot",                     # GitHub's Copilot SDK (imported lazily, on first use)
+    "pixelcat.adapters.windows",   # the Windows adapter loads its modules with importlib (platform.py, _Lazy)
+)
 
 
 def make_icon() -> Path | None:
@@ -119,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed",
         "--name", "PixelCat", "--add-data", f"{ROOT / 'config.json'}{os.pathsep}.",
         "--exclude-module", "tkinter", "--exclude-module", "numpy", "--distpath", str(staging),
-        "--collect-submodules", "copilot",          # GitHub's Copilot SDK (imported lazily, on first use)
+        *[arg for pkg in COLLECT for arg in ("--collect-submodules", pkg)],
         "--version-file", str(version_file),
     ]
     if info is not None:
