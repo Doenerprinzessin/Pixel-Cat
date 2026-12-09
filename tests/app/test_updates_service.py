@@ -10,17 +10,19 @@ from typing import Any
 import pytest
 
 from fakes.secrets import FakeDpapi
-from fakes.updates import DMG_URL, FEED_URL, FakeNet, FakeSelfUpdate, other_key, pub_b64, throwaway_key
+from fakes.updates import DMG_URL, EXE_URL, FEED_URL, FakeNet, FakeSelfUpdate, other_key, pub_b64, throwaway_key
 from pixelcat import savegate
 from pixelcat.app import updates as svc
 from pixelcat.app.updates import CHECK_EVERY_MS, FIRST_CHECK_MS, QtDialogs, UpdateService
 from pixelcat.chats import ChatStore, new_id
+from pixelcat.domain.profile import Profile
 from pixelcat.domain.secrets import SecretStoreUnavailable
 from pixelcat.domain.updates import InstallResult, Release, UninstallResult
 from pixelcat.llm.external import Credentials
 from pixelcat.updates import failed
 
 PUB = pub_b64(throwaway_key())
+MAC = Profile(os="macOS", computer="Mac", uninstall_removes="the app, its Keychain entries and its data from this Mac")
 DMG = b"disk image bytes" * 64
 
 
@@ -49,7 +51,8 @@ class FakeDialogs:
         self.offers.append((release.version, warning))
         return self.install
 
-    def confirm_uninstall(self) -> tuple[bool, bool]:
+    def confirm_uninstall(self, removes: str) -> tuple[bool, bool]:
+        self.removes = removes
         return self.uninstall
 
 
@@ -85,7 +88,7 @@ def rig(qapp, isolated_dirs, qtbot, monkeypatch):  # type: ignore[no-untyped-def
     r.service = UpdateService(
         port, dialogs, flush_save=flush, quit_app=quit_app, choose_export_path=lambda: r.export_path,
         export_to=lambda p: (events.append("export"), export_to.append(p)), hard_exit=r.exit_codes.append,
-        config_feed_url=lambda: FEED_URL, get=net, key=lambda: PUB, os_version=lambda: "15.1")
+        config_feed_url=lambda: FEED_URL, get=net, key=lambda: PUB, os_version=lambda: "15.1", profile=MAC)
     yield r
     r.service.shutdown()
 
@@ -175,6 +178,25 @@ def test_no_build_for_this_arch_and_too_old_macos(rig) -> None:  # type: ignore[
     rig.service.check_now()
     rig.qtbot.waitUntil(lambda: len(rig.dialogs.infos) == 2)
     assert "needs macOS 14.0" in rig.dialogs.infos[1] and rig.dialogs.offers == []
+
+
+def test_a_windows_port_gets_the_setup_exe_and_windows_words(rig) -> None:  # type: ignore[no-untyped-def]
+    rig.port._os, rig.port._os_version = "windows", "10.0.22631"
+    rig.service._os_version = rig.port.os_version
+    rig.service.profile = Profile()
+    rig.service.check_now()
+    rig.qtbot.waitUntil(lambda: bool(rig.dialogs.offers))
+    settle(rig)
+    assert rig.port.calls[-1] == ("install", "2.0") and rig.net.requested[-2:] == [EXE_URL, EXE_URL + ".sig"]
+    rig.port._os_version = "6.1"
+    rig.dialogs.infos.clear()
+    rig.service.check_now()
+    rig.qtbot.waitUntil(lambda: bool(rig.dialogs.infos))
+    assert rig.dialogs.infos[0] == "Pixel Cat 2.0 needs Windows 10.0 or newer (this PC has 6.1)."
+    rig.port.arch = lambda: "arm64"
+    rig.service.check_now()
+    rig.qtbot.waitUntil(lambda: len(rig.dialogs.infos) == 2)
+    assert rig.dialogs.infos[1] == "Pixel Cat 2.0 isn't available for this PC yet."
 
 
 def test_failed_versions_are_skipped_automatically_but_offered_with_a_warning_by_hand(rig) -> None:  # type: ignore[no-untyped-def]
@@ -274,6 +296,7 @@ def test_uninstall_keeps_progress_then_exits_without_saving(rig) -> None:  # typ
     rig.qtbot.waitUntil(lambda: rig.exit_codes == [0], timeout=5000)
     assert rig.events == ["flush", "export"] and rig.exports == [rig.export_path]
     assert rig.port.calls == [("uninstall", rig.export_path)] and savegate.paused()
+    assert rig.dialogs.removes == MAC.uninstall_removes
 
 
 def test_uninstall_without_keeping_progress(rig) -> None:  # type: ignore[no-untyped-def]
@@ -336,7 +359,7 @@ def test_without_prompts_questions_get_their_first_safe_answer(monkeypatch: pyte
     assert svc.no_prompts()
     assert dialogs.ask("q", ["Not now", "Start fresh"]) == "Not now"
     assert dialogs.ask_install(Release("2.0"), "1.0") is False
-    assert dialogs.confirm_uninstall() == (False, True)
+    assert dialogs.confirm_uninstall("the app") == (False, True)
     dialogs.progress("x")
     dialogs.info("y")
     assert dialogs._window is None

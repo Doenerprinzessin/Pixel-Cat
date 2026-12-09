@@ -15,6 +15,7 @@ from pixelcat.domain.updates import InstallResult, Release, StartResult, Uninsta
 KEY_FILE = Path(__file__).resolve().parents[1] / "fixtures" / "TEST-ONLY-update-signing-key.pem"
 FEED_URL = "https://updates.example/feed.json"
 DMG_URL = "https://updates.example/Pixel-Cat-2.0.dmg"
+EXE_URL = "https://updates.example/PixelCat-Setup.exe"   # (the fake feed serves the same bytes for both)
 
 
 def throwaway_key() -> Ed25519PrivateKey:
@@ -37,8 +38,10 @@ def sign(data: bytes, key: Ed25519PrivateKey | None = None) -> bytes:
 
 
 def feed_doc(dmg: bytes, version: str = "2.0", **over: Any) -> dict[str, Any]:
-    doc = {"schema": 1, "version": version, "notes": "Better cat", "published": "2026-11-01", "min_macos": "14.0",
-           "assets": [{"arch": "arm64", "url": DMG_URL, "sig_url": DMG_URL + ".sig",
+    doc = {"schema": 2, "version": version, "notes": "Better cat", "published": "2026-11-01",
+           "assets": [{"os": "macos", "arch": "arm64", "min_os": "14.0", "url": DMG_URL, "sig_url": DMG_URL + ".sig",
+                       "sha256": hashlib.sha256(dmg).hexdigest(), "size": len(dmg)},
+                      {"os": "windows", "arch": "x86_64", "min_os": "10.0", "url": EXE_URL, "sig_url": EXE_URL + ".sig",
                        "sha256": hashlib.sha256(dmg).hexdigest(), "size": len(dmg)}]}
     doc.update(over)
     return doc
@@ -75,6 +78,8 @@ class FakeNet:
         self.serve(feed_url + ".sig", sign(feed, key))
         self.serve(DMG_URL, dmg)
         self.serve(DMG_URL + ".sig", sign(dmg, key))
+        self.serve(EXE_URL, dmg)
+        self.serve(EXE_URL + ".sig", sign(dmg, key))
         return feed
 
     def __call__(self, url: str, **_kwargs: Any) -> FakeResponse:
@@ -87,8 +92,10 @@ class FakeNet:
 class FakeSelfUpdate:
     """A SelfUpdatePort that records what the core asks and answers what the test says."""
 
-    def __init__(self, *, supported: bool = True, blocked: str | None = None, version: str = "1.0") -> None:
+    def __init__(self, *, supported: bool = True, blocked: str | None = None, version: str = "1.0",
+                 os_name: str = "macos", os_version: str = "15.1") -> None:
         self._supported, self.blocked, self.version = supported, blocked, version
+        self._os, self._os_version = os_name, os_version
         self.start_result = StartResult("continue")
         self.install_result = InstallResult("relaunched")
         self.uninstall_result = UninstallResult(True)
@@ -106,7 +113,13 @@ class FakeSelfUpdate:
         return self.version
 
     def arch(self) -> str:
-        return "arm64"
+        return "arm64" if self._os == "macos" else "x86_64"
+
+    def os_name(self) -> str:
+        return self._os
+
+    def os_version(self) -> str:
+        return self._os_version
 
     def prepare_start(self, ui):  # type: ignore[no-untyped-def]
         self.calls.append(("prepare_start", ui))

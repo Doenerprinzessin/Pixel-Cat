@@ -1,10 +1,11 @@
 """Self-update types: versions, the release feed and what an update step answers (standard library only).
 
-``feed.json`` (schema 1)::
+``feed.json`` (schema 2: one feed for every platform; each app picks the asset for its ``os`` and ``arch``)::
 
-    {"schema": 1, "version": "1.4.0", "notes": "...", "published": "2026-11-01", "min_macos": "14.0",
-     "assets": [{"arch": "arm64", "url": "https://...dmg", "sig_url": "https://...dmg.sig",
-                 "sha256": "<64 hex>", "size": 41234567}]}
+    {"schema": 2, "version": "1.4.0", "notes": "...", "published": "2026-11-01",
+     "assets": [{"os": "macos", "arch": "arm64", "min_os": "14.0", "url": "https://...dmg",
+                 "sig_url": "https://...dmg.sig", "sha256": "<64 hex>", "size": 41234567},
+                {"os": "windows", "arch": "x86_64", "min_os": "10.0", "url": "https://...exe", ...}]}
 """
 from __future__ import annotations
 
@@ -15,12 +16,14 @@ from functools import total_ordering
 from typing import Literal
 from urllib.parse import urlsplit
 
-FEED_SCHEMA = 1
-MAX_ASSET_SIZE = 300 * 1024 * 1024      # a disk image bigger than this is refused (the app is ~100 MB)
+FEED_SCHEMA = 2
+MAX_ASSET_SIZE = 300 * 1024 * 1024      # a download bigger than this is refused (the app is ~100 MB)
 MAX_FEED_SIZE = 256 * 1024
 _LOCAL_HOSTS = ("localhost", "127.0.0.1")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _VERSION = re.compile(r"v?([0-9]{1,9})(\.[0-9]{1,9}){0,5}")
+_NAME = re.compile(r"[a-z0-9_]{1,16}")
+SUFFIXES = (".dmg", ".exe")            # what a download is saved as (by its url); anything else: ".bin"
 
 
 class FeedError(ValueError):
@@ -66,11 +69,19 @@ class Version:
 
 @dataclass(frozen=True)
 class Asset:
+    os: str              # "macos" / "windows"
     arch: str            # "arm64" / "x86_64"
-    url: str             # the disk image
+    url: str             # the download (macOS: the disk image, Windows: PixelCat-Setup.exe)
     sig_url: str         # its Ed25519 signature (raw 64 bytes, or base64)
-    sha256: str          # of the disk image (lower-case hex)
+    sha256: str          # of the download (lower-case hex)
     size: int            # bytes
+    min_os: str = "0"    # the oldest OS version it runs on ("14.0")
+
+    @property
+    def suffix(self) -> str:
+        """The download's file suffix: ".dmg" / ".exe" (from the url), ".bin" for anything else."""
+        path = urlsplit(self.url).path.lower()
+        return next((s for s in SUFFIXES if path.endswith(s)), ".bin")
 
 
 @dataclass(frozen=True)
@@ -78,15 +89,14 @@ class Release:
     version: str                         # as published, "1.4.0"
     notes: str = ""
     published: str = ""
-    min_macos: str = "0"
     assets: tuple[Asset, ...] = field(default_factory=tuple)
 
     @property
     def parsed(self) -> Version:
         return Version(self.version)
 
-    def asset_for(self, arch: str) -> Asset | None:
-        return next((a for a in self.assets if a.arch == arch), None)
+    def asset_for(self, os_name: str, arch: str) -> Asset | None:
+        return next((a for a in self.assets if a.os == os_name and a.arch == arch), None)
 
     def newer_than(self, current: str) -> bool:
         try:
@@ -136,15 +146,20 @@ def check_url(value: object, what: str, allow_http_localhost: bool) -> str:
 def _asset(raw: object, allow_http_localhost: bool) -> Asset:
     if not isinstance(raw, dict):
         raise FeedError("an asset is not an object")
-    arch, sha, size = raw.get("arch"), raw.get("sha256"), raw.get("size")
-    if not isinstance(arch, str) or not re.fullmatch(r"[a-z0-9_]{1,16}", arch):
+    os_name, arch, sha, size = raw.get("os"), raw.get("arch"), raw.get("sha256"), raw.get("size")
+    if not isinstance(os_name, str) or not _NAME.fullmatch(os_name):
+        raise FeedError("an asset has no os")
+    if not isinstance(arch, str) or not _NAME.fullmatch(arch):
         raise FeedError("an asset has no arch")
+    min_os = raw.get("min_os", "0")
+    Version(min_os if isinstance(min_os, str) else "")
     if not isinstance(sha, str) or not _SHA256.fullmatch(sha.lower()):
         raise FeedError("an asset has no valid sha256")
     if isinstance(size, bool) or not isinstance(size, int) or not 0 < size <= MAX_ASSET_SIZE:
         raise FeedError(f"an asset's size is missing or over {MAX_ASSET_SIZE // 2**20} MB")
-    return Asset(arch, check_url(raw.get("url"), "an asset's url", allow_http_localhost),
-                 check_url(raw.get("sig_url"), "an asset's sig_url", allow_http_localhost), sha.lower(), size)
+    return Asset(os_name, arch, check_url(raw.get("url"), "an asset's url", allow_http_localhost),
+                 check_url(raw.get("sig_url"), "an asset's sig_url", allow_http_localhost), sha.lower(), size,
+                 min_os.strip())
 
 
 def parse_feed(data: bytes, *, allow_http_localhost: bool = False) -> Release:
@@ -160,8 +175,6 @@ def parse_feed(data: bytes, *, allow_http_localhost: bool = False) -> Release:
     if doc.get("schema") != FEED_SCHEMA or isinstance(doc.get("schema"), bool):
         raise FeedError(f"unknown feed schema {doc.get('schema')!r}")
     version = Version(doc.get("version") if isinstance(doc.get("version"), str) else "")
-    min_macos = doc.get("min_macos", "0")
-    Version(min_macos if isinstance(min_macos, str) else "")
     notes, published = doc.get("notes", ""), doc.get("published", "")
     if not isinstance(notes, str) or not isinstance(published, str):
         raise FeedError("notes and published must be text")
@@ -169,6 +182,6 @@ def parse_feed(data: bytes, *, allow_http_localhost: bool = False) -> Release:
     if not isinstance(raw_assets, list) or not raw_assets:
         raise FeedError("the feed has no assets")
     assets = tuple(_asset(a, allow_http_localhost) for a in raw_assets)
-    if len({a.arch for a in assets}) != len(assets):
-        raise FeedError("two assets for one arch")
-    return Release(version.text, notes[:20000], published[:64], min_macos, assets)
+    if len({(a.os, a.arch) for a in assets}) != len(assets):
+        raise FeedError("two assets for one os and arch")
+    return Release(version.text, notes[:20000], published[:64], assets)

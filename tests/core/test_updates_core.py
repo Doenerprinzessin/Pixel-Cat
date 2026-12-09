@@ -129,7 +129,7 @@ def net_with(dmg: bytes = DMG, **kw) -> FakeNet:  # type: ignore[no-untyped-def]
 
 def test_a_signed_feed_is_returned() -> None:
     rel = feed.fetch_release(FEED_URL, PUB, get=net_with())
-    assert rel.version == "2.0" and rel.asset_for("arm64") is not None
+    assert rel.version == "2.0" and rel.asset_for("macos", "arm64") is not None
 
 
 def test_the_signature_is_checked_before_the_feed_is_parsed(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -198,7 +198,7 @@ def test_a_feed_over_the_size_cap_is_refused() -> None:
 
 # ---------------------------------------------------------------- downloading
 def release(net: FakeNet):  # type: ignore[no-untyped-def]
-    return feed.fetch_release(FEED_URL, PUB, get=net).asset_for("arm64")
+    return feed.fetch_release(FEED_URL, PUB, get=net).asset_for("macos", "arm64")
 
 
 def test_a_good_download_is_verified_and_kept(isolated_dirs: Path) -> None:
@@ -209,6 +209,15 @@ def test_a_good_download_is_verified_and_kept(isolated_dirs: Path) -> None:
     assert path.parent == paths.data_dir() / "updates" / "download"
     feed.clean_downloads()
     assert not path.exists()
+
+
+def test_the_windows_setup_is_saved_as_an_exe_and_cleaned_up_too(isolated_dirs: Path) -> None:
+    net = net_with()
+    exe = feed.download_asset(feed.fetch_release(FEED_URL, PUB, get=net).asset_for("windows", "x86_64"), PUB, get=net)
+    dmg = feed.download_asset(release(net), PUB, get=net)
+    assert exe.suffix == ".exe" and exe.read_bytes() == DMG
+    feed.clean_downloads(keep=dmg)
+    assert not exe.exists() and dmg.exists()
 
 
 def leftovers() -> list[Path]:

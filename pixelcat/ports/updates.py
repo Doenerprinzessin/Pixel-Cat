@@ -1,6 +1,7 @@
-"""Self-update port: a platform that can replace the running app with a newer, signed one (macOS bundle).
+"""Self-update port: a platform that can replace the running app with a newer, signed one (the macOS bundle, the
+installed Windows exe).
 
-The core checks the signed feed, downloads and verifies the disk image (``pixelcat.updates``); the platform
+The core checks the signed feed, downloads and verifies the platform's asset (``pixelcat.updates``); the platform
 installs it (``install``).  Standard library and the domain only.
 """
 from __future__ import annotations
@@ -28,15 +29,17 @@ class SelfUpdatePort(Protocol):
     def blocked_reason(self) -> str | None: ...      # why updating is off right now (shown on a manual check)
     def current_version(self) -> str: ...
     def arch(self) -> str: ...                       # "arm64" / "x86_64"
+    def os_name(self) -> str: ...                    # the feed's asset "os": "macos" / "windows"
+    def os_version(self) -> str: ...                 # compared with the asset's "min_os" ("" = unknown)
     def prepare_start(self, ui: StartUI) -> StartResult: ...   # before any secret is read; "exit": quit at once
     def started(self) -> None: ...                   # the UI is up
     def user_wait(self, waiting: bool) -> None: ...  # a modal question is open at start: no deadline meanwhile
-    def install(self, release: Release, dmg: Path, ui: ProgressUI) -> InstallResult: ...   # blocking
+    def install(self, release: Release, dmg: Path, ui: ProgressUI) -> InstallResult: ...   # blocking; dmg: the download
     def uninstall(self, keep_progress_to: Path | None) -> UninstallResult: ...
 
 
 class NoUpdates:
-    """A platform without self-update (Windows, source runs, the null adapter): nothing happens."""
+    """A platform without self-update (source runs, the null adapter): nothing happens."""
 
     def supported(self) -> bool:
         return False
@@ -48,6 +51,12 @@ class NoUpdates:
         return ""
 
     def arch(self) -> str:
+        return ""
+
+    def os_name(self) -> str:
+        return ""
+
+    def os_version(self) -> str:
         return ""
 
     def prepare_start(self, ui: StartUI) -> StartResult:

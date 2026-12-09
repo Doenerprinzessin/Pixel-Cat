@@ -1,5 +1,5 @@
-"""Self-update in the app (macOS bundle only; every other build has a port that isn't ``supported()`` and sees none
-of this): the checks (60 s after the start, then every 24 h, and "Check for updates..."), the question, the
+"""Self-update in the app (the macOS bundle and the installed Windows exe; every other build has a port that isn't
+``supported()`` and sees none of this): the checks (60 s after the start, then every 24 h, and "Check for updates..."), the question, the
 download and install on worker threads, the pause of every save while the data is copied and swapped, and the
 "Uninstall Pixel Cat..." flow.  The platform's port does the install itself; the Qt dialogs are ``QtDialogs``.
 
@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import logging
 import os
-import platform as pyplatform
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -20,6 +19,7 @@ from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QCheckBox, QMessageBox, QVBoxLayout, QWidget, QLabel
 
 from .. import savegate
+from ..domain.profile import WINDOWS, Profile
 from ..domain.updates import FeedError, InstallResult, Release, Version
 from ..ports import SelfUpdatePort
 from ..updates import buildinfo, failed, feed, keys
@@ -170,12 +170,12 @@ class QtDialogs:
         box.exec()
         return box.clickedButton() is install
 
-    def confirm_uninstall(self) -> tuple[bool, bool]:
-        """(go on, keep my progress)"""
+    def confirm_uninstall(self, removes: str) -> tuple[bool, bool]:
+        """(go on, keep my progress); ``removes``: what goes ("the app, ... and its data from this Mac")."""
         if no_prompts():
             return False, True
         box = QMessageBox(QMessageBox.Icon.Warning, "Uninstall Pixel Cat",
-                          "Uninstall Pixel Cat? This removes the app, its Keychain entries and its data from this Mac.")
+                          f"Uninstall Pixel Cat? This removes {removes}.")
         keep = QCheckBox("Keep my progress")
         keep.setChecked(True)
         box.setCheckBox(keep)
@@ -223,14 +223,15 @@ class UpdateService(QObject):
     ``dialogs``: ``QtDialogs`` (or a fake).  ``flush_save()`` writes the save and the chat now; ``quit_app()`` quits
     the app (its save is paused by then); ``choose_export_path()`` / ``export_to(path)`` are the progress export
     (None = the user cancelled); ``config_feed_url()`` is config.json's ``update_feed_url``; ``hard_exit(code)`` ends
-    the process at once (after an uninstall nothing may write anything).  ``get`` is the HTTP function (tests)."""
+    the process at once (after an uninstall nothing may write anything).  ``get`` is the HTTP function (tests).
+    ``profile`` names the OS and the computer in the messages; ``os_version()`` defaults to the port's."""
 
     def __init__(self, port: SelfUpdatePort, dialogs: Any, *, flush_save: Callable[[], None],
                  quit_app: Callable[[], None], choose_export_path: Callable[[], Path | None],
                  export_to: Callable[[Path], None], config_feed_url: Callable[[], str] = lambda: "",
                  hard_exit: Callable[[int], None] = os._exit, get: Callable[..., Any] | None = None,
                  key: Callable[[], str | None] | None = None,
-                 os_version: Callable[[], str] = lambda: pyplatform.mac_ver()[0],
+                 os_version: Callable[[], str] | None = None, profile: Profile = WINDOWS,
                  parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.port = port
@@ -243,7 +244,8 @@ class UpdateService(QObject):
         self._hard_exit = hard_exit
         self._get = get
         self._key = key or (lambda: keys.key_for_channel(buildinfo.channel()))
-        self._os_version = os_version
+        self._os_version = os_version or port.os_version
+        self.profile = profile
         self._bridge = _Bridge()
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
@@ -340,34 +342,36 @@ class UpdateService(QObject):
             if manual:
                 self.dialogs.info(f"Pixel Cat is up to date (version {current}).")
             return
-        if release.asset_for(self.port.arch()) is None:
-            log.info("update %s has no build for %s", release.version, self.port.arch())
+        computer = self.profile.computer
+        asset = release.asset_for(self.port.os_name(), self.port.arch())
+        if asset is None:
+            log.info("update %s has no build for %s %s", release.version, self.port.os_name(), self.port.arch())
             if manual:
-                self.dialogs.info(f"Pixel Cat {release.version} isn't available for this Mac yet.")
+                self.dialogs.info(f"Pixel Cat {release.version} isn't available for this {computer} yet.")
             return
         os_now = self._os_version()
         try:
-            too_old = bool(os_now) and Version(release.min_macos) > Version(os_now)
+            too_old = bool(os_now) and Version(asset.min_os) > Version(os_now)
         except FeedError:
             too_old = False
         if too_old:
             if manual:
-                self.dialogs.info(f"Pixel Cat {release.version} needs macOS {release.min_macos} or newer "
-                                  f"(this Mac has {os_now}).")
+                self.dialogs.info(f"Pixel Cat {release.version} needs {self.profile.os} {asset.min_os} or newer "
+                                  f"(this {computer} has {os_now}).")
             return
         warning = ""
         if failed.is_failed(release.version):
             if not manual:
                 log.info("not offering %s again: it was rolled back before", release.version)
                 return
-            warning = (f"Warning: Pixel Cat {release.version} was installed on this Mac before and didn't work, "
+            warning = (f"Warning: Pixel Cat {release.version} was installed on this {computer} before and didn't work, "
                        "so it was rolled back.")
         if self.dialogs.ask_install(release, current, warning):
             self._download(release)
 
     # ------------------------------------------------------------------ installing
     def _download(self, release: Release) -> None:
-        asset = release.asset_for(self.port.arch())
+        asset = release.asset_for(self.port.os_name(), self.port.arch())
         key = self._key()
         if asset is None or self._closed:
             return
@@ -442,7 +446,7 @@ class UpdateService(QObject):
         if self.installing or self.checking:
             self.dialogs.info("Pixel Cat is busy updating. Try again in a moment.")
             return
-        go, keep = self.dialogs.confirm_uninstall()
+        go, keep = self.dialogs.confirm_uninstall(self.profile.uninstall_removes)
         if not go:
             return
         self._flush_save()

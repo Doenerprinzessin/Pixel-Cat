@@ -133,6 +133,12 @@ class MacSelfUpdate:
     def arch(self) -> str:
         return _platform.machine() or "arm64"
 
+    def os_name(self) -> str:
+        return "macos"
+
+    def os_version(self) -> str:
+        return _platform.mac_ver()[0]
+
     def prepare_start(self, ui: StartUI) -> StartResult:
         if not self.supported():
             return StartResult("continue")

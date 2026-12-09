@@ -74,6 +74,8 @@ MAC = Profile(
                  "watch the app's window instead (wait_for event window_text)."),
     account="your Mac user account",
     other_account="another Mac user account or Mac",
+    computer="Mac",
+    uninstall_removes="the app, its Keychain entries and its data from this Mac",
     start_with="Open at Login",
     file_manager="Finder",
     settings="System Settings",

@@ -15,10 +15,20 @@ def feed(**over):  # type: ignore[no-untyped-def]
 
 def test_a_valid_feed() -> None:
     rel = parse_feed(feed())
-    assert (rel.version, rel.notes, rel.min_macos) == ("2.0", "Better cat", "14.0")
-    asset = rel.asset_for("arm64")
-    assert asset is not None and asset.size == 3 and asset.url.endswith(".dmg")
-    assert rel.asset_for("x86_64") is None
+    assert (rel.version, rel.notes) == ("2.0", "Better cat")
+    asset = rel.asset_for("macos", "arm64")
+    assert asset is not None and asset.size == 3 and asset.min_os == "14.0" and asset.suffix == ".dmg"
+    exe = rel.asset_for("windows", "x86_64")
+    assert exe is not None and exe.min_os == "10.0" and exe.suffix == ".exe"
+    assert rel.asset_for("macos", "x86_64") is None and rel.asset_for("windows", "arm64") is None
+
+
+def test_an_asset_without_min_os_runs_everywhere_and_an_odd_url_is_saved_as_bin() -> None:
+    doc = feed_doc(b"dmg")
+    del doc["assets"][0]["min_os"]
+    doc["assets"][0]["url"] = "https://updates.example/download?id=3"
+    asset = parse_feed(json.dumps(doc).encode()).assets[0]
+    assert asset.min_os == "0" and asset.suffix == ".bin"
 
 
 @pytest.mark.parametrize("a, b, newer", [("1.4", "1.3.9", True), ("1.10", "1.9", True), ("1.0", "1.0.0", False),
@@ -37,8 +47,8 @@ def test_bad_versions(text: str) -> None:
         Version(text)
 
 
-@pytest.mark.parametrize("over", [{"schema": 2}, {"schema": True}, {"schema": None}, {"version": "x"}, {"version": 2},
-                                  {"assets": []}, {"assets": "no"}, {"min_macos": "soon"}, {"notes": 5}])
+@pytest.mark.parametrize("over", [{"schema": 1}, {"schema": True}, {"schema": None}, {"version": "x"}, {"version": 2},
+                                  {"assets": []}, {"assets": "no"}, {"notes": 5}])
 def test_bad_documents(over: dict) -> None:
     with pytest.raises(FeedError):
         parse_feed(feed(**over))
@@ -70,7 +80,9 @@ def test_http_only_to_localhost_and_only_when_allowed(url: str) -> None:
 
 
 @pytest.mark.parametrize("field, value", [("size", MAX_ASSET_SIZE + 1), ("size", 0), ("size", "3"), ("size", True),
-                                          ("sha256", "abc"), ("sha256", "g" * 64), ("arch", ""), ("arch", "ARM 64")])
+                                          ("sha256", "abc"), ("sha256", "g" * 64), ("arch", ""), ("arch", "ARM 64"),
+                                          ("os", ""), ("os", None), ("os", "Mac OS"), ("min_os", "soon"),
+                                          ("min_os", 14)])
 def test_asset_fields_are_checked(field: str, value: object) -> None:
     doc = feed_doc(b"dmg")
     doc["assets"][0][field] = value
@@ -84,11 +96,18 @@ def test_the_size_cap_itself_is_fine() -> None:
     assert parse_feed(json.dumps(doc).encode()).assets[0].size == MAX_ASSET_SIZE
 
 
-def test_two_assets_for_one_arch() -> None:
+def test_two_assets_for_one_os_and_arch() -> None:
     doc = feed_doc(b"dmg")
     doc["assets"].append(dict(doc["assets"][0]))
     with pytest.raises(FeedError):
         parse_feed(json.dumps(doc).encode())
+
+
+def test_one_arch_on_two_oses_is_fine() -> None:
+    doc = feed_doc(b"dmg")
+    doc["assets"][1]["arch"] = "arm64"
+    assert {(a.os, a.arch) for a in parse_feed(json.dumps(doc).encode()).assets} == {("macos", "arm64"),
+                                                                                     ("windows", "arm64")}
 
 
 def test_newer_than() -> None:

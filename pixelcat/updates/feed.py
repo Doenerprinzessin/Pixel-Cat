@@ -1,7 +1,8 @@
-"""Fetch the signed feed and the disk image (blocking: call it from a worker thread).
+"""Fetch the signed feed and the download (macOS: disk image, Windows: setup exe; blocking: call it from a worker
+thread).
 
 Order of trust: ``feed.json`` and ``feed.json.sig`` are fetched, the signature over the exact feed bytes is
-checked, and only then is the feed parsed.  The disk image is streamed to a file (size cap, size and sha256 from
+checked, and only then is the feed parsed.  The download is streamed to a file (size cap, size and sha256 from
 the signed feed), and its own signature is checked last.  Anything off raises :class:`UpdateError` (a message
 for the user) and leaves no file behind.
 """
@@ -124,12 +125,12 @@ def fetch_release(url: str, pub_b64: str | None, *, get: Get | None = None, http
 
 def download_asset(asset: Asset, pub_b64: str | None, *, folder: Path | None = None, get: Get | None = None,
                    http_ok: bool | None = None, progress: Callable[[int, int], None] | None = None) -> Path:
-    """Download ``asset``'s disk image to a new file and verify size, sha256 and signature; returns its path."""
+    """Download ``asset`` to a new file and verify size, sha256 and signature; returns its path."""
     get = get or _default_get
     http_ok = allow_http_localhost() if http_ok is None else http_ok
     folder = folder or updates_dir() / "download"
     folder.mkdir(parents=True, exist_ok=True)
-    fd, name = tempfile.mkstemp(prefix="pixelcat-", suffix=".dmg", dir=folder)
+    fd, name = tempfile.mkstemp(prefix="pixelcat-", suffix=asset.suffix, dir=folder)
     path = Path(name)
     try:
         digest = hashlib.sha256()
@@ -147,7 +148,7 @@ def download_asset(asset: Asset, pub_b64: str | None, *, folder: Path | None = N
         try:
             verify_file(pub_b64, path, sig)
         except SignatureError as e:
-            log.warning("disk image signature rejected: %s", e)
+            log.warning("download signature rejected: %s", e)
             raise UpdateError("The download isn't signed by Pixel Cat, so it was thrown away.") from e
     except BaseException:
         path.unlink(missing_ok=True)
@@ -156,8 +157,11 @@ def download_asset(asset: Asset, pub_b64: str | None, *, folder: Path | None = N
 
 
 def clean_downloads(keep: Path | None = None) -> None:
-    """Remove downloaded disk images (all but ``keep``)."""
+    """Remove earlier downloads (all but ``keep``)."""
     folder = updates_dir() / "download"
-    for item in folder.glob("pixelcat-*.dmg") if folder.is_dir() else []:
+    for item in folder.glob("pixelcat-*") if folder.is_dir() else []:
         if item != keep:
-            item.unlink(missing_ok=True)
+            try:
+                item.unlink(missing_ok=True)
+            except OSError:              # (Windows: a setup exe that is still running; next time)
+                log.debug("couldn't remove %s yet", item)

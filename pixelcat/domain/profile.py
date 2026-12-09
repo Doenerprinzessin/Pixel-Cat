@@ -44,6 +44,8 @@ class Profile:
     prompt_note: str = ""                                # appended to the system prompt
     account: str = "your Windows account"                # "I keep it encrypted for your Windows account"
     other_account: str = "another Windows account or PC"  # "... or it's from another Windows account or PC."
+    computer: str = "PC"                                 # "isn't available for this PC yet" (self-update)
+    uninstall_removes: str = "the app, its shortcuts and its data from this PC"   # "Uninstall Pixel Cat? This removes ..."
     start_with: str = "Start with Windows"               # the menu item, "Meow! Start with Windows?"
     file_manager: str = "File Explorer"                  # "Open a folder in File Explorer."
     settings: str = "Windows Settings"                   # "Open a Windows Settings page."

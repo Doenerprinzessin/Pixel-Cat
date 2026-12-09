@@ -131,7 +131,7 @@ class PixelCatApp(QObject):
             platform.updates, QtDialogs("Updating Pixel Cat"), flush_save=lambda: self.save(), quit_app=lambda: self.quit(),
             choose_export_path=lambda: self.progress_io.choose_export_path(),
             export_to=lambda path: self.progress_io.export_to(path),
-            config_feed_url=lambda: self.cfg.update_feed_url, parent=self)
+            config_feed_url=lambda: self.cfg.update_feed_url, profile=platform.profile, parent=self)
         self.provider_settings = ProviderSettings(   # the providers' menus, key and limit dialogs, sign-ins
             self.accounts, providers, saved, cfg, self.popups, self.menu, self.overlay, self.chat_state,
             parent=self,
