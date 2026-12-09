@@ -2,6 +2,7 @@
 with a fake registry, fake shortcuts and fake processes (temp folders; real Windows only in CI)."""
 from __future__ import annotations
 
+import os
 import types
 from pathlib import Path
 from typing import Any
@@ -65,12 +66,19 @@ def installed(lay, links, fake_winreg):  # type: ignore[no-untyped-def]  # noqa:
     return lay
 
 
-def updater(lay, new_exe: Path, started: list, proc_for: Any, clock: Clock, close: str = "closed"):  # type: ignore[no-untyped-def]
+def updater(lay, new_exe: Path, started: list, proc_for: Any, clock: Clock, close: str = "closed",  # type: ignore[no-untyped-def]
+            exited: bool = True, waited: list | None = None):
     def start(exe: Path, args: list[str]) -> Any:
         started.append((exe.read_bytes(), args))
         return proc_for(exe)
 
-    return Updater(lay, new_exe, close_running=lambda timeout: close, start=start, now=clock.now, sleep=clock.sleep)
+    def wait_for_exit(pid: int, timeout: float) -> bool:
+        if waited is not None:
+            waited.append(pid)
+        return exited
+
+    return Updater(lay, new_exe, close_running=lambda timeout: close, wait_for_exit=wait_for_exit, start=start,
+                   now=clock.now, sleep=clock.sleep)
 
 
 @pytest.fixture
@@ -127,11 +135,22 @@ def test_a_new_cat_without_an_answer_is_left_alone(installed, new_exe) -> None: 
     assert selfupdate.backup_exe(installed).read_bytes() == OLD      # (the next start removes it)
 
 
-def test_a_cat_that_doesnt_quit_changes_nothing(installed, new_exe) -> None:  # type: ignore[no-untyped-def]
-    write_state(installed, version="2.0", previous="1.0", state="installing")
+@pytest.mark.parametrize("close, exited", [("still running", True), ("closed", False)])
+def test_a_cat_that_doesnt_quit_changes_nothing(installed, new_exe, close, exited) -> None:  # type: ignore[no-untyped-def]
+    write_state(installed, version="2.0", previous="1.0", pid=4242, state="installing")
     started: list = []
-    assert updater(installed, new_exe, started, lambda exe: Proc(), Clock(), close="still running").run() == 2
+    assert updater(installed, new_exe, started, lambda exe: Proc(), Clock(), close=close, exited=exited).run() == 2
     assert installed.exe.read_bytes() == OLD and started == [] and read_state(installed)["state"] == "failed"
+
+
+def test_the_updater_waits_for_the_old_cats_process_to_end(installed, new_exe) -> None:  # type: ignore[no-untyped-def]
+    write_state(installed, version="2.0", previous="1.0", pid=4242, state="installing")
+    waited: list = []
+
+    def new_cat(proc: Proc) -> None:
+        write_state(installed, state="ui_up")
+    assert updater(installed, new_exe, [], lambda exe: Proc(new_cat), Clock(), waited=waited).run() == 0
+    assert waited == [4242]
 
 
 def test_a_failed_copy_puts_the_old_exe_back_and_starts_it(installed, new_exe, monkeypatch) -> None:  # type: ignore[no-untyped-def]
@@ -145,6 +164,22 @@ def test_a_failed_copy_puts_the_old_exe_back_and_starts_it(installed, new_exe, m
     u._install = broken_install
     assert u.run() == 1
     assert installed.exe.read_bytes() == OLD and started == [(OLD, [])]
+    state = read_state(installed)
+    assert state["state"] == "failed" and "couldn't be installed (disk full)" in state["message"]
+    failed: list = []
+    start = port(installed, failed=failed).prepare_start(UI())       # the old cat: tells, but 2.0 isn't "failed"
+    assert "couldn't be installed" in start.message and failed == [] and read_state(installed) == {}
+
+
+def test_a_failed_backup_never_touches_the_installed_exe(installed, new_exe, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    write_state(installed, version="2.0", previous="1.0", state="installing")
+
+    def copy_fails(src, dst):  # type: ignore[no-untyped-def]
+        Path(dst).write_bytes(b"half")
+        raise OSError("disk full")
+    monkeypatch.setattr(selfupdate.shutil, "copyfile", copy_fails)
+    assert updater(installed, new_exe, [], lambda exe: Proc(), Clock()).run() == 1
+    assert installed.exe.read_bytes() == OLD and not selfupdate.backup_exe(installed).exists()
 
 
 def test_quiet_update_mode_runs_the_updater(monkeypatch, tmp_path) -> None:  # type: ignore[no-untyped-def]
@@ -186,6 +221,7 @@ def test_install_writes_the_handshake_and_starts_the_setup_in_update_mode(instal
     assert result.status == "relaunched" and started == [(new_exe, ["--install", "--quiet", "--update"])]
     state = read_state(installed)
     assert (state["version"], state["previous"], state["state"]) == ("2.0", "1.0", "installing")
+    assert state["pid"] == os.getpid()
     assert "Installing Pixel Cat 2.0" in ui.texts[0]
 
 

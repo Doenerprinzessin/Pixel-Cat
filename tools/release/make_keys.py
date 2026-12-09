@@ -45,8 +45,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"public key (base64, raw 32 bytes): {pub}\n")
     print("1. Put this line into pixelcat/updates/keys.py and commit it:")
     print(f'   RELEASE_PUBLIC_KEY = "{pub}"\n')
-    print("2. Store the private key as the repository secret the release workflow signs with:")
-    print(f"   gh secret set {KEY_ENV} --repo {args.repo} < {out}")
+    print("2. Store the private key as the secret of the environment 'release' (only main may use it), which the")
+    print("   release workflow signs with:")
+    print(f"   gh secret set {KEY_ENV} --repo {args.repo} --env release < {out}")
     return 0
 
 

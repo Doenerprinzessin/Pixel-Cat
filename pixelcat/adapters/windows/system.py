@@ -52,6 +52,8 @@ def _k32():  # type: ignore[no-untyped-def]
     k.WaitForSingleObject.restype = wintypes.DWORD
     k.ReleaseMutex.argtypes = [wintypes.HANDLE]
     k.CloseHandle.argtypes = [wintypes.HANDLE]
+    k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k.OpenProcess.restype = wintypes.HANDLE
     return k
 
 
@@ -108,6 +110,20 @@ def close_running(timeout: float = 10.0) -> str:
         return "still running"
     finally:
         k.CloseHandle(mutex)
+
+
+def wait_for_exit(pid: int, timeout: float) -> bool:
+    """Wait until the process ``pid`` has ended; True if it has (or never existed), False after ``timeout`` s."""
+    if not win32.IS_WINDOWS or pid <= 0:
+        return True
+    k = _k32()
+    handle = k.OpenProcess(0x00100000, False, pid)     # SYNCHRONIZE
+    if not handle:
+        return True                                     # gone already (or not ours to wait for)
+    try:
+        return k.WaitForSingleObject(handle, int(timeout * 1000)) == 0
+    finally:
+        k.CloseHandle(handle)
 
 
 # --- autostart ------------------------------------------------------------

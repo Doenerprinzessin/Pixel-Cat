@@ -6,14 +6,19 @@ Only the installed copy (``%LOCALAPPDATA%\\Programs\\PixelCat\\PixelCat.exe``) o
 source run, a portable copy or ``PIXELCAT_INSTANCE`` doesn't.  The steps, with ``updates\\windows-update.json`` in the
 data folder as the handshake between the processes::
 
-    the running cat (old)       install(): writes {"version": new, "previous": old, "state": "installing"}, starts the
-                                verified setup exe with --update, answers "relaunched" -> the app quits (saves paused)
-    the updater (new code)      waits for the cat to quit, keeps PixelCat.exe.old, installs, writes "starting" and
+    the running cat (old)       install(): writes {"version": new, "previous": old, "pid": its process id,
+                                "state": "installing"}, starts the verified setup exe with --update, answers
+                                "relaunched" -> the app quits (saves paused)
+    the updater (new code)      asks the cat to quit and waits for that process to end (the single-instance mutex
+                                isn't owned, so it can't be waited on), keeps PixelCat.exe.old, installs, writes
+                                "starting" and
                                 starts the new cat; waits for "ui_up" (no deadline while it says "waiting_for_user")
     the new cat                 prepare_start / user_wait / started write "starting" / "waiting_for_user" / "ui_up"
     the updater                 "ui_up": removes .old and the file.  The new cat ended before that: PixelCat.exe.old
                                 goes back, the file says "rolled_back" and the old cat starts, says so once and
                                 remembers the version as failed.  No answer in time while it runs: it is left alone.
+                                The copy itself failed (the new version never ran): the old exe stays, the file says
+                                "failed" and the old cat starts and says so (the version isn't marked as failed).
 """
 from __future__ import annotations
 
@@ -100,6 +105,7 @@ class Updater:
     """``run`` installs ``src`` over the installed copy, starts it and rolls back if it doesn't come up."""
 
     def __init__(self, lay: installer.Layout, src: Path, *, close_running: Callable[[float], str] | None = None,
+                 wait_for_exit: Callable[[int, float], bool] | None = None,
                  install: Callable[[installer.Layout, Path, bool], Path] | None = None,
                  start: Callable[[Path, list[str]], Any] = _start,
                  set_version: Callable[[installer.Layout, str], None] | None = None,
@@ -109,6 +115,7 @@ class Updater:
 
         self.lay, self.src = lay, Path(src)
         self._close = close_running or system.close_running
+        self._wait_for_exit = wait_for_exit or system.wait_for_exit
         self._install = install or installer.install
         self._start = start
         self._set_version = set_version or installer.set_display_version
@@ -119,27 +126,33 @@ class Updater:
         lay = self.lay
         wanted = read_state(lay)
         version, previous = str(wanted.get("version") or __version__), str(wanted.get("previous") or "")
-        if self._close(CLOSE_TIMEOUT) == "still running":
+        pid = wanted.get("pid")
+        closed = self._close(CLOSE_TIMEOUT) != "still running"
+        if closed and isinstance(pid, int) and not isinstance(pid, bool):
+            closed = self._wait_for_exit(pid, CLOSE_TIMEOUT)
+        if not closed:
             log.error("update: the running Pixel Cat didn't quit; nothing changed")
             write_state(lay, state="failed", message="Pixel Cat didn't close, so the update wasn't installed.")
             return 2
         backup = backup_exe(lay)
-        had_exe = lay.exe.is_file()
+        backed_up = False
         try:
-            if had_exe:
+            if lay.exe.is_file():
                 shutil.copyfile(lay.exe, backup)
+                backed_up = True
             desktop = lay.desktop_link is not None and lay.desktop_link.exists()
             self._install(lay, self.src, desktop)
         except (installer.InstallError, OSError) as exc:
             log.error("update: install failed: %s", exc)
-            self._restore(backup, previous, had_exe)
+            self._restore(backup, previous, backed_up, state="failed",
+                          message=f"Pixel Cat {version} couldn't be installed ({exc}). Pixel Cat stays as it was.")
             return 1
         write_state(lay, version=version, previous=previous, state="starting")
         proc = self._start(lay.exe, [])
         up = self._wait_for_ui(version, proc)
         if up is False:
             log.error("update: Pixel Cat %s ended before its window came up: rolling back", version)
-            self._restore(backup, previous, had_exe)
+            self._restore(backup, previous, backed_up)
             return 1
         if up is None:
             log.warning("update: Pixel Cat %s is still starting after %.0f s; leaving it alone", version,
@@ -168,9 +181,12 @@ class Updater:
                 return None
             self._sleep(0.5)
 
-    def _restore(self, backup: Path, previous: str, had_exe: bool) -> None:
+    def _restore(self, backup: Path, previous: str, backed_up: bool, state: str = "rolled_back",
+                 message: str = "") -> None:
         lay = self.lay
-        if had_exe and backup.is_file():
+        if not backed_up:
+            backup.unlink(missing_ok=True)       # (a half-written copy; the installed exe was never touched)
+        elif backup.is_file():
             for _ in range(40):                  # the new exe may take a moment to be released
                 try:
                     os.replace(backup, lay.exe)
@@ -184,7 +200,7 @@ class Updater:
                 self._set_version(lay, previous)
             except OSError:
                 log.warning("update: couldn't reset the version in Settings -> Apps", exc_info=True)
-        write_state(lay, state="rolled_back")
+        write_state(lay, state=state, message=message)
         if lay.exe.is_file():
             self._start(lay.exe, [])
 
@@ -291,8 +307,8 @@ class WindowsSelfUpdate:
         if reason:
             return InstallResult("failed", reason)
         lay = self._layout()
-        write_state(lay, self._now, version=release.version, previous=self._version, state="installing",
-                    message="")
+        write_state(lay, self._now, version=release.version, previous=self._version, pid=os.getpid(),
+                    state="installing", message="")
         ui.progress(f"Installing Pixel Cat {release.version}… Pixel Cat restarts in a moment.")
         if self._start(Path(dmg), ["--install", "--quiet", "--update"]) is None:
             clear_state(lay)

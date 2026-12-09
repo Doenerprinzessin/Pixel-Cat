@@ -185,3 +185,20 @@ def test_session_locked(wts, info, locked):
 def test_session_locked_without_wtsapi(monkeypatch, on_windows):
     monkeypatch.setattr(ctypes, "WinDLL", raising(OSError("no wtsapi32")))
     assert system.session_locked() is False
+
+
+@pytest.mark.windows
+def test_wait_for_exit_waits_for_a_real_process() -> None:
+    import subprocess
+
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        assert system.wait_for_exit(proc.pid, 0.2) is False
+    finally:
+        proc.kill()
+    assert system.wait_for_exit(proc.pid, 10) is True        # (Popen still holds its handle: the pid isn't reused)
+    proc.wait()
+
+
+def test_wait_for_exit_off_windows_or_without_a_pid() -> None:
+    assert system.wait_for_exit(0, 1) is True

@@ -104,13 +104,13 @@ Releases come from the fork **[Doenerprinzessin/Pixel-Cat](https://github.com/Do
 
 A direct push to `main` without a pull request counts as a patch. To jump to a version on purpose, set a higher `__version__` in `pixelcat/__init__.py`: the workflow uses it if it is higher than the label's bump. Otherwise `__version__` in the repository isn't changed by releases; the workflow writes the version into its build only (`tools/release/set_version.py`). The release notes are the titles of the merged pull requests.
 
-**A dry run:** run the workflow by hand (Actions › Release › Run workflow). It builds and signs everything but publishes nothing; the files are kept as the workflow artifact `release-dry-run` for 3 days.
+**A dry run:** run the workflow by hand (Actions › Release › Run workflow). Pull requests that change the release machinery (the workflows, `build.py`, `build_mac.py`, `tools/release/`, the feed code) get one automatically. A dry run builds everything but publishes nothing, and signs with the throwaway **test** key, never the release key; the files are kept as the workflow artifact `release-dry-run` for 3 days.
 
-**The signing key.** Updates are signed with an Ed25519 key. Pixel Cat only trusts the matching public key built into it (`RELEASE_PUBLIC_KEY` in `pixelcat/updates/keys.py`). The private key is the repository secret `PIXELCAT_RELEASE_SIGNING_KEY`, and the maintainer keeps a backup of `~/.pixelcat/release-signing-key.pem` (a password manager). **If the private key is lost, installed apps can't update any more** and everyone has to install the next version by hand; if it leaks, someone could sign a fake update. To make a new one (it never overwrites an existing file):
+**The signing key.** Updates are signed with an Ed25519 key. Pixel Cat only trusts the matching public key built into it (`RELEASE_PUBLIC_KEY` in `pixelcat/updates/keys.py`). The private key is the secret `PIXELCAT_RELEASE_SIGNING_KEY` of the GitHub environment **`release`**, which only `main` may use (so a workflow on another branch or a pull request never sees it), and the maintainer keeps a backup of `~/.pixelcat/release-signing-key.pem` (a password manager). **If the private key is lost, installed apps can't update any more** and everyone has to install the next version by hand; if it leaks, someone could sign a fake update. To make a new one (it never overwrites an existing file):
 
 1. `python tools/release/make_keys.py` writes the private key to `~/.pixelcat/release-signing-key.pem` (never inside the repo) and prints the public key.
 2. Put the printed line into `pixelcat/updates/keys.py` and commit it.
-3. `gh secret set PIXELCAT_RELEASE_SIGNING_KEY --repo Doenerprinzessin/Pixel-Cat < ~/.pixelcat/release-signing-key.pem`
+3. `gh secret set PIXELCAT_RELEASE_SIGNING_KEY --repo Doenerprinzessin/Pixel-Cat --env release < ~/.pixelcat/release-signing-key.pem` (the environment `release` allows only the branch `main`: Settings › Environments)
 
 The workflow refuses to release without the secret, with no public key, or with the test key.
 
