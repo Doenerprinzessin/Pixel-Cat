@@ -16,6 +16,7 @@ from pixelcat.adapters.macos import notifications as mac_notifications
 from pixelcat.adapters.macos import platform as macos
 from pixelcat.adapters.macos.selfupdate import MacSelfUpdate
 from pixelcat.adapters.windows import escwatch, notifications
+from pixelcat.adapters.windows import selfupdate as win_selfupdate
 from pixelcat.adapters.windows import platform as windows
 from pixelcat.llm import qt_chat
 
@@ -37,7 +38,8 @@ IMPLEMENTATIONS = {
     ports.AutostartPort: (windows.WindowsAutostart, null.NullAutostart, macos.MacAutostart),
     ports.SaveMarks: (windows.WindowsSaveMarks, null.NullSaveMarks, macos.MacSaveMarks),
     ports.InstallerPort: (windows.WindowsInstaller, null.NullInstaller, macos.MacInstaller),
-    ports.SelfUpdatePort: (ports.NoUpdates, ports.NoUpdates, MacSelfUpdate),      # (Windows and the null adapter: none)
+    # (the null adapter has none; the fourth is what Windows' lazy WindowsSelfUpdate forwards to)
+    ports.SelfUpdatePort: (windows.WindowsSelfUpdate, ports.NoUpdates, MacSelfUpdate, win_selfupdate.WindowsSelfUpdate),
 }
 CHAT_IMPLEMENTATIONS = {
     ports.ModelProvider: (llm.AnthropicProvider, llm.OpenAIProvider, llm.CopilotProvider, llm.OllamaProvider),

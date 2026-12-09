@@ -23,7 +23,9 @@ from typing import TYPE_CHECKING, Any, Callable
 from . import system, win32
 from ...domain import (AppWindow, ClipboardKind, Element, ElementKinds, Hardware, KillPlan, Monitor, Snapshot,
                        UserState, WindowId, WinInfo)
+from ...domain.updates import InstallResult, Release, StartResult, UninstallResult
 from ...ports import ClipboardBackup, EscapeWatcher, Keys, NotificationFeed, Platform, Rect
+from ...ports.updates import ProgressUI, StartUI
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QImage
@@ -55,10 +57,10 @@ class _Lazy:
 
 
 (capture, control, dpapi, elevation, escwatch, hardware, inputs, installer, known_folders, ledges, monitors,
- notifications, registry, uia, volume, windows) = (
+ notifications, registry, selfupdate, uia, volume, windows) = (
     _Lazy(name) for name in ("capture", "control", "dpapi", "elevation", "escwatch", "hardware", "inputs",
-                             "installer", "known_folders", "ledges", "monitors", "notifications", "registry", "uia",
-                             "volume", "windows"))
+                             "installer", "known_folders", "ledges", "monitors", "notifications", "registry",
+                             "selfupdate", "uia", "volume", "windows"))
 
 _KINDS = {"interactive": "INTERACTIVE", "readable": "READABLE"}       # uia's constants
 _CLIPBOARD_FORMATS: dict[str, int | str] = {"files": 15, "rtf": "Rich Text Format", "html": "HTML Format"}  # CF_HDROP
@@ -455,6 +457,51 @@ class WindowsSaveMarks:
         registry.forget(folder_id)
 
 
+class WindowsSelfUpdate:
+    """The self-update of the installed exe (``selfupdate.WindowsSelfUpdate``, made on first use)."""
+
+    def __init__(self) -> None:
+        self._impl: Any = None
+
+    def _port(self) -> Any:
+        if self._impl is None:
+            self._impl = selfupdate.WindowsSelfUpdate()
+        return self._impl
+
+    def supported(self) -> bool:
+        return self._port().supported()
+
+    def blocked_reason(self) -> str | None:
+        return self._port().blocked_reason()
+
+    def current_version(self) -> str:
+        return self._port().current_version()
+
+    def arch(self) -> str:
+        return self._port().arch()
+
+    def os_name(self) -> str:
+        return self._port().os_name()
+
+    def os_version(self) -> str:
+        return self._port().os_version()
+
+    def prepare_start(self, ui: StartUI) -> StartResult:
+        return self._port().prepare_start(ui)
+
+    def started(self) -> None:
+        self._port().started()
+
+    def user_wait(self, waiting: bool) -> None:
+        self._port().user_wait(waiting)
+
+    def install(self, release: Release, dmg: Path, ui: ProgressUI) -> InstallResult:
+        return self._port().install(release, dmg, ui)
+
+    def uninstall(self, keep_progress_to: Path | None) -> UninstallResult:
+        return self._port().uninstall(keep_progress_to)
+
+
 class WindowsInstaller:
     def is_setup_name(self, path: str | Path) -> bool:
         return installer.is_setup_name(path)
@@ -472,5 +519,5 @@ def build() -> Platform:
         clipboard=WindowsClipboard(), accessibility=WindowsAccessibility(), capture=WindowsCapture(),
         system=WindowsSystem(), apps=WindowsApps(), processes=WindowsProcesses(), notifications=WindowsNotifications(),
         secrets=WindowsSecretStore(), folders=WindowsKnownFolders(), autostart=WindowsAutostart(),
-        save_marks=WindowsSaveMarks(), installer=WindowsInstaller(),
+        save_marks=WindowsSaveMarks(), installer=WindowsInstaller(), updates=WindowsSelfUpdate(),
     )

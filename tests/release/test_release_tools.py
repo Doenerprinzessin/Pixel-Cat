@@ -209,3 +209,22 @@ def test_merged_prs_reads_labels_and_skips_open_or_other_branches():
     }
     prs = nv.merged_prs(["a", "b", "c"], answers.__getitem__)
     assert prs == [nv.PullRequest(5, "Mac port", frozenset({"major"}))]
+
+
+# ---------------------------------------------------------------- build.py (the Windows exe)
+sys.path.insert(0, str(TOOLS.parents[1]))
+import build as win_build  # noqa: E402
+
+
+def test_only_the_release_build_carries_the_release_channel():
+    assert win_build.build_info("2.0.1", True) == {"channel": "release", "version": "2.0.1"}
+    assert win_build.build_info("2.0.1", False) is None
+
+
+def test_the_version_resource_is_what_pyinstaller_reads(tmp_path):
+    versioninfo = pytest.importorskip("PyInstaller.utils.win32.versioninfo")   # (needs pefile: Windows)
+    f = tmp_path / "version_info.txt"
+    f.write_text(win_build.version_resource("2.0.1"), encoding="utf-8")
+    info = versioninfo.load_version_info_from_text_file(str(f))
+    assert (info.ffi.fileVersionMS, info.ffi.fileVersionLS) == ((2 << 16) | 0, (1 << 16) | 0)
+    assert "'ProductVersion', '2.0.1'" in win_build.version_resource("2.0.1")

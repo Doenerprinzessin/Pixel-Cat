@@ -129,13 +129,13 @@ def installed_version(lay: Layout) -> str | None:
     return str(_reg_read(lay.uninstall_key, "DisplayVersion") or "?")
 
 
-def _write_uninstall_entry(lay: Layout) -> None:
+def _write_uninstall_entry(lay: Layout, version: str = __version__) -> None:
     import winreg
 
     exe = str(lay.exe)
     size_kb = max(1, lay.exe.stat().st_size // 1024)
     with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, lay.uninstall_key, 0, winreg.KEY_WRITE) as k:
-        for name, value in (("DisplayName", APP_TITLE), ("DisplayVersion", __version__), ("Publisher", APP_TITLE),
+        for name, value in (("DisplayName", APP_TITLE), ("DisplayVersion", version), ("Publisher", APP_TITLE),
                             ("DisplayIcon", f"{exe},0"), ("InstallLocation", str(lay.install_dir)),
                             ("UninstallString", f'"{exe}" --uninstall'),
                             ("QuietUninstallString", f'"{exe}" --uninstall --quiet'),
@@ -143,6 +143,11 @@ def _write_uninstall_entry(lay: Layout) -> None:
             winreg.SetValueEx(k, name, 0, winreg.REG_SZ, value)
         for name, num in (("NoModify", 1), ("NoRepair", 1), ("EstimatedSize", size_kb)):
             winreg.SetValueEx(k, name, 0, winreg.REG_DWORD, num)
+
+
+def set_display_version(lay: Layout, version: str) -> None:
+    """The version Settings -> Apps shows (after an update was rolled back)."""
+    _write_uninstall_entry(lay, version)
 
 
 def _delete_key(key: str) -> None:
@@ -591,6 +596,10 @@ def setup_ai(lay: Layout, plan: AiPlan, progress: Callable[[str], None], cancel:
 # ---------------------------------------------------------------- quiet mode (no window)
 def run_quiet(args: Any) -> int:
     lay = layout()
+    if getattr(args, "update", False) and not args.uninstall:
+        from .selfupdate import run_update
+
+        return run_update(lay, Path(sys.executable))     # (the self-update: see selfupdate.py)
     if args.uninstall:
         if system.close_running(10.0) == "still running":
             return 2

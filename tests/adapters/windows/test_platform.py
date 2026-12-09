@@ -170,7 +170,7 @@ def test_the_table_covers_every_port_method(plat):  # type: ignore[no-untyped-de
                   ("clipboard", "has"), ("accessibility", "snapshot"), ("apps", "open_settings"),
                   ("save_marks", "is_marked"), ("save_marks", "mark"), ("save_marks", "forget"),
                   ("display", "qt_logical"), ("apps", "editor_command"), ("capture", "quiet")}
-    public = {(port, name) for port in vars(plat) if port not in ("name", "profile", "updates")   # (no Windows updater)
+    public = {(port, name) for port in vars(plat) if port not in ("name", "profile", "updates")   # (updates: see below)
               for name in dir(getattr(plat, port)) if not name.startswith("_") and name != "instance"}
     assert public == {(d[0], d[1]) for d in DELEGATES} | translated
 
@@ -357,3 +357,27 @@ def test_window_flags(plat, w32, method, dll_function):  # type: ignore[no-untyp
     getattr(w32.user32, dll_function).result = by_hwnd({7: 1})
     assert getattr(plat.windows, method)(7) is True
     assert getattr(plat.windows, method)(8) is False
+
+
+def test_the_self_update_forwards_every_method_to_one_lazy_port(monkeypatch):  # type: ignore[no-untyped-def]
+    from pixelcat import ports
+    from pixelcat.adapters.windows import selfupdate
+
+    made: list[object] = []
+    calls: list[tuple[str, tuple]] = []
+
+    class Rec:
+        def __init__(self) -> None:
+            made.append(self)
+
+        def __getattr__(self, name):  # type: ignore[no-untyped-def]
+            return lambda *a: calls.append((name, a)) or name
+
+    monkeypatch.setattr(selfupdate, "WindowsSelfUpdate", Rec)
+    updates = platform.WindowsSelfUpdate()
+    names = [n for n in vars(ports.SelfUpdatePort) if not n.startswith("_")]
+    args = {"user_wait": (True,), "install": (1, 2, 3), "uninstall": (None,), "prepare_start": ("ui",)}
+    for name in names:
+        result = getattr(updates, name)(*args.get(name, ()))
+        assert calls[-1] == (name, args.get(name, ())) and result in (name, None)
+    assert len(made) == 1 and len(calls) == len(names)

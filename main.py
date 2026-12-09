@@ -35,6 +35,9 @@ def main() -> int:
                         help="with --install --quiet: also install Ollama and let the cat download the model")
     parser.add_argument("--delete-data", action="store_true",
                         help="with --uninstall --quiet: also delete the cat's settings and memory")
+    parser.add_argument("--update", action="store_true",
+                        help="with --install --quiet: the self-update (replace the installed cat, start it, roll back "
+                             "if it doesn't come up)")
     args = parser.parse_args()
 
     from pixelcat import bootstrap, paths
