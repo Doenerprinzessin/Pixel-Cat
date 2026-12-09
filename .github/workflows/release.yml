@@ -1,0 +1,315 @@
+name: Release
+
+# Every push to main (a merged pull request) publishes a new release: Windows PixelCat-Setup.exe, the Apple Silicon
+# dmg, their Ed25519 signatures and the signed update feed.json that the installed apps check.
+# Version: the highest vX.Y.Z tag, bumped by the merged pull requests' labels (major > minor > patch; all
+# no-release = no release); a higher pixelcat.__version__ in the commit wins.  See tools/release/next_version.py.
+# A dry run (everything except the tag and the release; the files are kept as a workflow artifact for 3 days): by hand
+# (workflow_dispatch), and on every pull request that changes the release machinery.  A dry run signs with the
+# throwaway TEST key: the release key is a secret of the environment "release", which only main may use, so code
+# that isn't on main never sees it.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/workflows/tests.yml
+      - build.py
+      - build_mac.py
+      - tools/release/**
+      - pixelcat/updates/**
+      - pixelcat/domain/updates.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:              # releases queue up, one after the other (never two at once, none cancelled mid-way)
+  group: ${{ github.event_name == 'push' && 'release' || format('release-dry-run-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PYTHON_VERSION: "3.13"
+
+jobs:
+  tests:
+    if: github.event_name == 'push'          # (a pull request runs tests.yml by itself)
+    uses: ./.github/workflows/tests.yml
+
+  version:
+    name: pick the version
+    needs: tests
+    if: ${{ !cancelled() && (needs.tests.result == 'success' || needs.tests.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      release: ${{ steps.next.outputs.release }}
+      build: ${{ steps.build.outputs.build }}
+      version: ${{ steps.build.outputs.version }}
+      tag: ${{ steps.next.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # every commit and tag since the last release
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Pick the version from the merged pull requests' labels
+        id: next
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/release/next_version.py --head "${GITHUB_SHA}" --notes-out release-notes.md
+
+      - name: Build or not (a dry run always builds)
+        id: build
+        env:
+          RELEASE: ${{ steps.next.outputs.release }}
+          VERSION: ${{ steps.next.outputs.version }}
+          REASON: ${{ steps.next.outputs.reason }}
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${RELEASE}" = "true" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"; echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+            echo "### Releasing v${VERSION}" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "${GITHUB_EVENT_NAME}" != "push" ]; then
+            V="${VERSION:-$(python -c 'import pixelcat; print(pixelcat.__version__)')}"
+            echo "build=true" >> "$GITHUB_OUTPUT"; echo "version=${V}" >> "$GITHUB_OUTPUT"
+            printf 'Pixel Cat %s (dry run)\n' "${V}" > release-notes.md
+            echo "### Dry run of ${V} (nothing is published)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "### No release: ${REASON}" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "${REASON}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the public key
+        if: steps.build.outputs.build == 'true'
+        run: |
+          python - <<'PY'
+          import sys
+          from pixelcat.updates import keys
+          if not keys.RELEASE_PUBLIC_KEY:
+              sys.exit("::error::RELEASE_PUBLIC_KEY in pixelcat/updates/keys.py is not set (run tools/release/make_keys.py)")
+          if keys.RELEASE_PUBLIC_KEY == keys.TEST_PUBLIC_KEY:
+              sys.exit("::error::RELEASE_PUBLIC_KEY equals the throwaway TEST_PUBLIC_KEY")
+          print("release public key:", keys.RELEASE_PUBLIC_KEY)
+          PY
+
+      - name: Keep the release notes
+        if: steps.build.outputs.build == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          retention-days: 3
+          path: release-notes.md
+
+  build-windows:
+    name: build Windows
+    needs: version
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.version.outputs.build == 'true' }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    environment: ${{ github.event_name == 'push' && 'release' || 'dry-run' }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Set the version
+        run: python tools/release/set_version.py "$env:VERSION"
+
+      - name: Build PixelCat-Setup.exe
+        run: python build.py --release
+
+      - name: Check the built version
+        run: |
+          $built = (Get-Item dist\PixelCat-Setup.exe).VersionInfo.ProductVersion
+          if ($built -ne $env:VERSION) { Write-Output "::error::built ProductVersion $built != $env:VERSION"; exit 1 }
+
+      - name: Smoke test (a quiet install into a throwaway folder)
+        env:
+          PIXELCAT_TEST_ROOT: ${{ runner.temp }}\pixelcat-smoke
+          PIXELCAT_INSTANCE: release-smoke
+          APPDATA: ${{ runner.temp }}\pixelcat-smoke\AppData
+          LOCALAPPDATA: ${{ runner.temp }}\pixelcat-smoke\Local
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:APPDATA, $env:LOCALAPPDATA | Out-Null
+          $p = Start-Process dist\PixelCat-Setup.exe -ArgumentList '--install', '--quiet', '--no-desktop-shortcut', '--debug' -PassThru
+          $done = $p.WaitForExit(180000)
+          $log = Join-Path $env:APPDATA 'PixelCat\log.txt'
+          if (Test-Path $log) { Get-Content $log -Tail 80 }
+          if (-not $done) {
+            Get-Process | Where-Object { $_.ProcessName -like 'PixelCat*' } | Stop-Process -Force
+            Write-Output "::error::the quiet install didn't finish within 3 minutes"; exit 1 }
+          if ($p.ExitCode -ne 0) { Write-Output "::error::quiet install exited with $($p.ExitCode)"; exit 1 }
+          if (-not (Test-Path "$env:PIXELCAT_TEST_ROOT\Programs\PixelCat\PixelCat.exe")) {
+            Write-Output "::error::the quiet install didn't copy PixelCat.exe"; exit 1 }
+          Write-Output "quiet install ok"
+
+      - name: Authenticode signature (optional, only with WINDOWS_CERT_PFX)
+        env:
+          WINDOWS_CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}                 # base64 of a code-signing .pfx
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          if (-not $env:WINDOWS_CERT_PFX) { Write-Output "no WINDOWS_CERT_PFX secret: the exe isn't Authenticode-signed"; exit 0 }
+          $pfx = Join-Path $env:RUNNER_TEMP 'codesign.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
+          & $signtool.FullName sign /f $pfx /p $env:WINDOWS_CERT_PASSWORD /fd sha256 /tr http://timestamp.digicert.com /td sha256 dist\PixelCat-Setup.exe
+          $rc = $LASTEXITCODE
+          Remove-Item $pfx
+          exit $rc
+
+      - name: Sign PixelCat-Setup.exe (Ed25519)
+        env:
+          PIXELCAT_RELEASE_SIGNING_KEY: ${{ github.event_name == 'push' && secrets.PIXELCAT_RELEASE_SIGNING_KEY || '' }}
+        run: |
+          if ($env:GITHUB_EVENT_NAME -ne 'push') {
+            python tools/release/sign.py dist\PixelCat-Setup.exe --key tests/fixtures/TEST-ONLY-update-signing-key.pem
+          } elseif (-not $env:PIXELCAT_RELEASE_SIGNING_KEY) {
+            Write-Output "::error::the secret PIXELCAT_RELEASE_SIGNING_KEY of the environment 'release' is empty (see README, Releases)"; exit 1
+          } else {
+            python tools/release/sign.py dist\PixelCat-Setup.exe
+          }
+          exit $LASTEXITCODE
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            dist/PixelCat-Setup.exe
+            dist/PixelCat-Setup.exe.sig
+
+  build-macos:
+    name: build macOS
+    needs: version
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.version.outputs.build == 'true' }}
+    runs-on: macos-latest   # Apple Silicon
+    timeout-minutes: 60
+    environment: ${{ github.event_name == 'push' && 'release' || 'dry-run' }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      KEY_ARGS: ${{ github.event_name != 'push' && '--key tests/fixtures/TEST-ONLY-update-signing-key.pem' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Set the version
+        run: python tools/release/set_version.py "${VERSION}"
+
+      - name: Build the app and the dmg
+        run: python build_mac.py --release
+
+      - name: Check the built version
+        run: |
+          BUILT="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' 'dist/Pixel Cat.app/Contents/Info.plist')"
+          if [ "${BUILT}" != "${VERSION}" ]; then
+            echo "::error::built CFBundleShortVersionString ${BUILT} != ${VERSION}"; exit 1
+          fi
+          test -f "dist/PixelCat-${VERSION}-arm64.dmg"
+
+      - name: Sign the dmg (Ed25519)
+        env:
+          PIXELCAT_RELEASE_SIGNING_KEY: ${{ github.event_name == 'push' && secrets.PIXELCAT_RELEASE_SIGNING_KEY || '' }}
+        run: python tools/release/sign.py "dist/PixelCat-${VERSION}-arm64.dmg" ${KEY_ARGS}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            dist/PixelCat-*-arm64.dmg
+            dist/PixelCat-*-arm64.dmg.sig
+
+  publish:
+    name: sign the feed and publish
+    needs: [version, build-windows, build-macos]
+    if: ${{ !cancelled() && needs.build-windows.result == 'success' && needs.build-macos.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ github.event_name == 'push' && 'release' || 'dry-run' }}
+    permissions:
+      contents: write         # the tag and the release
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ${{ needs.version.outputs.tag }}
+      KEY_ARGS: ${{ github.event_name != 'push' && '--key tests/fixtures/TEST-ONLY-update-signing-key.pem' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install the signing tools' dependency
+        run: python -m pip install "cryptography>=44"
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Write and sign the update feed
+        env:
+          PIXELCAT_RELEASE_SIGNING_KEY: ${{ github.event_name == 'push' && secrets.PIXELCAT_RELEASE_SIGNING_KEY || '' }}
+        run: |
+          python tools/release/make_feed.py --version "${VERSION}" --out dist/feed.json \
+            --notes="$(cat dist/release-notes.md)" --repo "${GITHUB_REPOSITORY}" \
+            --asset "macos:arm64:14.0:dist/PixelCat-${VERSION}-arm64.dmg" \
+            --asset "windows:x86_64:10.0:dist/PixelCat-Setup.exe"
+          python tools/release/sign.py dist/feed.json ${KEY_ARGS}
+
+      - name: Verify everything with the committed public key (a dry run - the test key)
+        run: |
+          WHICH="$([ "${GITHUB_EVENT_NAME}" = "push" ] && echo RELEASE_PUBLIC_KEY || echo TEST_PUBLIC_KEY)"
+          PUB="$(python -c "from pixelcat.updates import keys; print(keys.${WHICH})")"
+          python tools/release/verify.py --public-key "${PUB}" --feed dist/feed.json \
+            --asset "dist/PixelCat-${VERSION}-arm64.dmg" --asset dist/PixelCat-Setup.exe
+
+      - name: Publish the release
+        if: github.event_name == 'push' && needs.version.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null; then
+            echo "::error::tag ${TAG} already exists"; exit 1
+          fi
+          # A draft first (no tag yet), the feed last, then publish: installed apps never see a feed whose files
+          # aren't there yet (releases/latest/download/feed.json switches when the release becomes Latest).
+          gh release create "${TAG}" --draft --target "${GITHUB_SHA}" --title "Pixel Cat ${VERSION}" \
+            --notes-file dist/release-notes.md \
+            "dist/PixelCat-${VERSION}-arm64.dmg" "dist/PixelCat-${VERSION}-arm64.dmg.sig" \
+            dist/PixelCat-Setup.exe dist/PixelCat-Setup.exe.sig
+          gh release upload "${TAG}" dist/feed.json dist/feed.json.sig
+          gh release edit "${TAG}" --draft=false --latest
+          echo "### Published [${TAG}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${TAG})" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the files of a dry run
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-dry-run
+          retention-days: 3
+          path: dist/*
