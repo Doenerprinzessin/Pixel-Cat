@@ -2,8 +2,10 @@ name: Tests
 
 on:
   push:
+    branches-ignore: [main]   # main is tested by release.yml, which calls this workflow before it releases
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

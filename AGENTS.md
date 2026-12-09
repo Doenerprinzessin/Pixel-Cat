@@ -14,6 +14,7 @@ Pixel Cat: Python 3.13 + PySide6 desktop pet with an AI agent. Runs on Windows a
 - Refactors must not change behaviour on the other platform. User-facing texts per platform go in `Platform.profile` (`pixelcat/domain/profile.py`).
 - Never regenerate these to make a test pass: `tests/llm_agent/test_tool_catalog.py`, `tests/ui/test_app_menu.py`, `tests/core/data/`. Change them only for an intended, explained behaviour change.
 - Never overwrite or recreate a user's save, keys or data key. On errors, move the data aside and tell the user.
+- Every merge to `main` publishes a release that installed apps offer as an update (`.github/workflows/release.yml`). A PR gets a patch release unless it's labelled `minor`, `major` or `no-release`.
 
 ## Read before you change
 - `pixelcat/ports/` or an adapter: CONVENTIONS.md § Ports and adapters

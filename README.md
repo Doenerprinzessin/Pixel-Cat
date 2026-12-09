@@ -6,7 +6,7 @@ Don’t have a monster PC? No problem. In the settings you can pick a different 
 
 Normally the cat asks before it does something on your PC. If you trust it, turn on auto mode and it just does everything without asking. Anything that needs admin rights it will always ask about first though.
 
-Installing: Just run the installer and wait for it to do the magic for you.
+Installing: Download `PixelCat-Setup.exe` from the [Releases page](https://github.com/Doenerprinzessin/Pixel-Cat/releases), run it and wait for it to do the magic for you. Once installed, Pixel Cat keeps itself up to date (see "Pixel Cat on Windows").
 
 Compatibility: Windows 11 and macOS
 
@@ -20,13 +20,32 @@ And if you don’t like how the menus and the chat look, there’s a Style setti
 
 Running the tests (for developers): `pip install -r requirements-dev.txt`, then `python -m pytest`. The suite also runs on macOS and Linux: Windows-only tests (marked `windows`) are skipped there, and Qt runs headless. Tests marked `macos` run only on macOS (read-only, they never ask for a permission); the ones that drive the real Mac (`macos_live`: mouse, keys, volume, a test Keychain item, a LaunchAgent, real windows on the screen) run only with `PIXELCAT_MACOS_LIVE=1`, so `PIXELCAT_MACOS_LIVE=1 python -m pytest -m macos_live` (it may ask for Accessibility for your terminal). GitHub Actions runs it on Windows and macOS for every push.
 
+## Pixel Cat on Windows
+
+### Install
+
+Download **`PixelCat-Setup.exe`** from the [Releases page](https://github.com/Doenerprinzessin/Pixel-Cat/releases) and run it. It installs Pixel Cat for your user only (no admin rights) into `%LOCALAPPDATA%\Programs\PixelCat`, adds it to the Start menu and to Settings › Apps. Windows SmartScreen may warn about the download because the exe isn't signed with a paid certificate: click **More info › Run anyway**. Pixel Cat checks its own updates itself (see below).
+
+### Updates
+
+- The installed Pixel Cat checks for a new version about a minute after it starts and then once a day while it runs. It **always asks first** ("Pixel Cat 2.0.1 is available … Install now?").
+- To check by hand: **Menu › Settings › Check for updates…**.
+- Every update is signed by the maintainer. Pixel Cat checks the signature of the update list before it shows you anything, and of the download before it runs it.
+- When you click Install, Pixel Cat downloads the new `PixelCat-Setup.exe`, checks it, closes, installs the new version and starts it. Your cat, progress, settings, shortcuts and "Start with Windows" stay.
+- **If the new version doesn't start**, the old one is put back and started, and tells you. That version is then not offered again automatically ("Check for updates…" still offers it, with a warning).
+- Only the installed copy updates itself. A `PixelCat.exe` started from somewhere else (a portable copy) doesn't: run `PixelCat-Setup.exe` once. Versions 1.1.1 and older can't update themselves at all: install the current version by hand once.
+
+### Uninstall
+
+**Menu › Settings › Uninstall Pixel Cat…** (keep **Keep my progress** ticked to save your progress to a file first), or **Settings › Apps › Pixel Cat › Uninstall**.
+
 ## Pixel Cat on macOS
 
 Pixel Cat for Mac needs an Apple Silicon Mac (M1 or newer) with macOS 14 or newer.
 
 ### Install
 
-1. Download `PixelCat-<version>-arm64.dmg` from the [Releases page](https://github.com/worstDevWW/Pixel-Cat/releases).
+1. Download `PixelCat-<version>-arm64.dmg` from the [Releases page](https://github.com/Doenerprinzessin/Pixel-Cat/releases).
 2. Open the dmg and drag **Pixel Cat** onto **Applications**. Pixel Cat closes the dmg window by itself the first time it starts. Always open Pixel Cat from the Applications folder, not from the dmg.
 3. Double-click Pixel Cat in Applications. macOS shows **"Pixel Cat" Not Opened** ("Apple could not verify … is free of malware"). Click **Done**. This is normal, see "Why this dialog?" below.
 4. Open **System Settings › Privacy & Security** and scroll down to **Security**. Next to the Pixel Cat message, click **Open Anyway**. Confirm with Touch ID or your password, then click **Open**. You only do this once.
@@ -70,23 +89,33 @@ rm -f "$HOME/Library/LaunchAgents/com.pixelcat.PixelCat.plist"
 
 Last, drag **Pixel Cat** from Applications to the Bin. (If you never finished the one-time setup, step 3 says the file doesn't exist. That's fine.)
 
-### For maintainers: releasing for macOS
+## Releases (for maintainers)
 
-A release is built and published by GitHub Actions (`.github/workflows/release-macos.yml`) when you push a tag.
+Releases come from the fork **[Doenerprinzessin/Pixel-Cat](https://github.com/Doenerprinzessin/Pixel-Cat/releases)**, and both apps update from its releases. **Every push to `main` (every merged pull request) publishes a new release** for Windows and macOS: `.github/workflows/release.yml` runs the tests, picks the version, builds `PixelCat-Setup.exe` (Windows) and `PixelCat-X.Y.Z-arm64.dmg` (macOS) in parallel, signs both, writes and signs the update feed, checks everything against `RELEASE_PUBLIC_KEY`, and publishes the release as **Latest** with the feed added last. Releases queue up one after another.
 
-**One-time key setup.** Updates are signed with an Ed25519 key. Pixel Cat only trusts the matching public key that is built into it.
+**The version** (`tools/release/next_version.py`): the highest `vX.Y.Z` tag, bumped by the labels of the pull requests merged since then.
 
-1. `python tools/release/make_keys.py` writes the private key to `~/.pixelcat/release-signing-key.pem` (never inside the repo, never overwritten) and prints the public key. Back the private key up and never commit it.
-2. Put the printed line into `pixelcat/updates/keys.py` as `RELEASE_PUBLIC_KEY = "…"` and commit it. While it is `None`, release builds don't update and the workflow refuses to run.
-3. `gh secret set PIXELCAT_RELEASE_SIGNING_KEY --repo worstDevWW/Pixel-Cat < ~/.pixelcat/release-signing-key.pem`
+| Label on the pull request | 2.0.0 becomes |
+|---|---|
+| none | 2.0.1 (patch) |
+| `minor` | 2.1.0 |
+| `major` | 3.0.0 |
+| `no-release` | no release (only if every pull request since the last release has it) |
 
-**Cut a release.**
+A direct push to `main` without a pull request counts as a patch. To jump to a version on purpose, set a higher `__version__` in `pixelcat/__init__.py`: the workflow uses it if it is higher than the label's bump. Otherwise `__version__` in the repository isn't changed by releases; the workflow writes the version into its build only (`tools/release/set_version.py`). The release notes are the titles of the merged pull requests.
 
-1. Bump `__version__` in `pixelcat/__init__.py` and commit it.
-2. Tag it and push the tag. The tag must be `v` plus the version, or the workflow fails. An annotated tag's message becomes the release notes:
-   `git tag -a vX.Y.Z -m "What's new"` then `git push origin vX.Y.Z`
-3. The workflow builds the dmg, signs it, writes and signs the update feed, checks everything against `RELEASE_PUBLIC_KEY`, and publishes **`PixelCat-X.Y.Z-arm64.dmg`**, **`.dmg.sig`**, **`feed.json`** and **`feed.json.sig`** on the GitHub release. Running the workflow by hand (workflow_dispatch) is a dry run: nothing is published.
+**A dry run:** run the workflow by hand (Actions › Release › Run workflow). It builds and signs everything but publishes nothing; the files are kept as the workflow artifact `release-dry-run` for 3 days.
 
-Pixel Cat reads `https://github.com/worstDevWW/Pixel-Cat/releases/latest/download/feed.json`. To use another feed, set `"update_feed_url"` in `~/Library/Application Support/PixelCat/config.json`. Its releases must still be signed with the release key.
+**The signing key.** Updates are signed with an Ed25519 key. Pixel Cat only trusts the matching public key built into it (`RELEASE_PUBLIC_KEY` in `pixelcat/updates/keys.py`). The private key is the repository secret `PIXELCAT_RELEASE_SIGNING_KEY`, and the maintainer keeps a backup of `~/.pixelcat/release-signing-key.pem` (a password manager). **If the private key is lost, installed apps can't update any more** and everyone has to install the next version by hand; if it leaks, someone could sign a fake update. To make a new one (it never overwrites an existing file):
+
+1. `python tools/release/make_keys.py` writes the private key to `~/.pixelcat/release-signing-key.pem` (never inside the repo) and prints the public key.
+2. Put the printed line into `pixelcat/updates/keys.py` and commit it.
+3. `gh secret set PIXELCAT_RELEASE_SIGNING_KEY --repo Doenerprinzessin/Pixel-Cat < ~/.pixelcat/release-signing-key.pem`
+
+The workflow refuses to release without the secret, with no public key, or with the test key.
+
+**Optional Windows code signing.** With the secrets `WINDOWS_CERT_PFX` (base64 of a code-signing `.pfx`) and `WINDOWS_CERT_PASSWORD`, the workflow also signs `PixelCat-Setup.exe` with Authenticode (fewer SmartScreen warnings for downloads). Without them it skips that step. The self-update doesn't need it.
+
+Pixel Cat reads `https://github.com/Doenerprinzessin/Pixel-Cat/releases/latest/download/feed.json`. To use another feed, set `"update_feed_url"` in the `config.json` of the data folder (`%APPDATA%\PixelCat`, `~/Library/Application Support/PixelCat`). Its releases must still be signed with the release key.
 
 **Testing locally.** `python build_mac.py --dev [--feed-url http://127.0.0.1:8000/feed.json]` builds `Pixel Cat Dev` (its own bundle id, data folder, Keychain item and signing name, so it never touches a real install). Dev builds trust only the **test key**, `tests/fixtures/TEST-ONLY-update-signing-key.pem`. Its private half is public on purpose. **It is for tests only and must never sign a release**; the workflow refuses a release key that equals it. `tools/e2e_macos_update.py` runs a whole install, update and rollback without a person (`PIXELCAT_MACOS_LIVE=1`).

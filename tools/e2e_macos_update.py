@@ -239,13 +239,14 @@ def sign_file(path: Path) -> None:
 def publish(version: str, dmgs: dict[str, Path], port: int) -> None:
     """Make the served feed announce ``version`` (feed.json and its signature switch together)."""
     sys.path.insert(0, str(ROOT / "tools" / "release"))
-    from make_feed import build_feed
+    from make_feed import AssetSpec, build_feed
 
     dmg = dmgs[version]
     stage = WORK / f"stage-{version}"
     shutil.rmtree(stage, ignore_errors=True)
     stage.mkdir(parents=True)
-    feed = json.loads(build_feed(version, dmg, f"Pixel Cat {version} (end-to-end test)"))
+    feed = json.loads(build_feed(version, [AssetSpec("macos", "arm64", "14.0", dmg)],
+                                 f"Pixel Cat {version} (end-to-end test)"))
     for asset in feed["assets"]:
         asset["url"] = f"http://127.0.0.1:{port}/{dmg.name}"
         asset["sig_url"] = asset["url"] + ".sig"

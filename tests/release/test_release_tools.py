@@ -228,3 +228,22 @@ def test_the_version_resource_is_what_pyinstaller_reads(tmp_path):
     info = versioninfo.load_version_info_from_text_file(str(f))
     assert (info.ffi.fileVersionMS, info.ffi.fileVersionLS) == ((2 << 16) | 0, (1 << 16) | 0)
     assert "'ProductVersion', '2.0.1'" in win_build.version_resource("2.0.1")
+
+
+# ---------------------------------------------------------------- set_version.py
+import set_version  # noqa: E402
+
+
+def test_set_version_rewrites_the_one_version_line(tmp_path):
+    f = tmp_path / "__init__.py"
+    f.write_text('"""doc"""\n\n__version__ = "1.1.1"   # note\nAPP_NAME = "PixelCat"\n', encoding="utf-8")
+    assert set_version.main(["2.0.1", "--file", str(f)]) == 0
+    assert f.read_text(encoding="utf-8") == '"""doc"""\n\n__version__ = "2.0.1"   # note\nAPP_NAME = "PixelCat"\n'
+    assert set_version.main(["2.0", "--file", str(f)]) == 2
+    f.write_text("APP_NAME = 1\n", encoding="utf-8")
+    assert set_version.main(["2.0.1", "--file", str(f)]) == 2
+
+
+def test_set_version_finds_the_real_line():
+    text = (TOOLS.parents[1] / "pixelcat" / "__init__.py").read_text(encoding="utf-8")
+    assert len(set_version.LINE.findall(text)) == 1
