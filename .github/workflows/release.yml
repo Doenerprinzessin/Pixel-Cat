@@ -141,11 +141,21 @@ jobs:
         env:
           PIXELCAT_TEST_ROOT: ${{ runner.temp }}\pixelcat-smoke
           PIXELCAT_INSTANCE: release-smoke
+          APPDATA: ${{ runner.temp }}\pixelcat-smoke\AppData
+          LOCALAPPDATA: ${{ runner.temp }}\pixelcat-smoke\Local
         run: |
-          $p = Start-Process dist\PixelCat-Setup.exe -ArgumentList '--install', '--quiet', '--no-desktop-shortcut' -PassThru -Wait
+          New-Item -ItemType Directory -Force -Path $env:APPDATA, $env:LOCALAPPDATA | Out-Null
+          $p = Start-Process dist\PixelCat-Setup.exe -ArgumentList '--install', '--quiet', '--no-desktop-shortcut', '--debug' -PassThru
+          $done = $p.WaitForExit(180000)
+          $log = Join-Path $env:APPDATA 'PixelCat\log.txt'
+          if (Test-Path $log) { Get-Content $log -Tail 80 }
+          if (-not $done) {
+            Get-Process | Where-Object { $_.ProcessName -like 'PixelCat*' } | Stop-Process -Force
+            Write-Output "::error::the quiet install didn't finish within 3 minutes"; exit 1 }
           if ($p.ExitCode -ne 0) { Write-Output "::error::quiet install exited with $($p.ExitCode)"; exit 1 }
           if (-not (Test-Path "$env:PIXELCAT_TEST_ROOT\Programs\PixelCat\PixelCat.exe")) {
             Write-Output "::error::the quiet install didn't copy PixelCat.exe"; exit 1 }
+          Write-Output "quiet install ok"
 
       - name: Authenticode signature (optional, only with WINDOWS_CERT_PFX)
         env:
